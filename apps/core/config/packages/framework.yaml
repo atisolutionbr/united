@@ -10,7 +10,7 @@ framework:
 
     # Note that the session will be started ONLY if you read or write from it.
     session:
-        name: UNITEDATISESSION
+        name: KFLOW360SESSION
         cookie_httponly: true
         cookie_samesite: lax
 

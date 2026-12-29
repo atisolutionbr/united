@@ -20,10 +20,10 @@ final class DatabaseSchemaInspector
 
     private function metadata(string $kind, array $settings, callable $load): array
     {
-        $item = $this->cache?->getItem('united.schema.'.hash('sha256', $kind.$this->connectionKey($settings)));
+        $item = $this->cache?->getItem('KFlow360.schema.'.hash('sha256', $kind.$this->connectionKey($settings)));
         if ($item?->isHit()) return $item->get();
         $result = $load();
-        if ($item) { $item->set($result)->expiresAfter(empty($result['error']) ? 300 : 2); $this->cache->save($item); }
+        if ($item) { $item->set($result)->expiresAfter(empty($result['error']) ? 300 : 60); $this->cache->save($item); }
         return $result;
     }
 
@@ -107,6 +107,7 @@ final class DatabaseSchemaInspector
     public function test(array $settings): array
     {
         try {
+            $this->cache?->deleteItem('KFlow360.connection.failure.'.$this->connectionKey($settings));
             $count = (int) $this->open($settings)->query($this->countQuery($this->driver($settings)))->fetchColumn();
             return ['connected' => true, 'message' => sprintf('Conexão direta estabelecida com sucesso. %d tabelas disponíveis para vínculo.', $count)];
         } catch (\Throwable $exception) {
@@ -120,6 +121,12 @@ final class DatabaseSchemaInspector
         $this->releaseSession();
         $key = $this->connectionKey($settings);
         if (isset($this->connections[$key])) return $this->connections[$key];
+        $failure = $this->cache?->getItem('KFlow360.connection.failure.'.$key);
+        if ($failure?->isHit()) {
+            $exception = new \PDOException('Conexao temporariamente indisponivel. Nova tentativa em alguns segundos.');
+            $exception->errorInfo = ['08001', '08001', 'Connection cooldown'];
+            throw $exception;
+        }
         $driver = $this->driver($settings);
         $host = ErpConnectionProfile::databaseHost((string) ($settings['host'] ?? ''));
         $port = trim((string) ($settings['port'] ?? ''));
@@ -141,9 +148,39 @@ final class DatabaseSchemaInspector
             $options[\PDO::DBLIB_ATTR_CONNECTION_TIMEOUT] = 3;
             $options[\PDO::DBLIB_ATTR_QUERY_TIMEOUT] = 8;
         }
-        $pdo = new \PDO($dsn, $username, $password, $options);
+        try {
+            $this->assertTcpReachable($host, '' !== $port ? (int) $port : match ($driver) {
+                'sqlserver' => 1433,
+                'postgresql' => 5432,
+                'mysql', 'mariadb' => 3306,
+                'oracle' => 1521,
+                'firebird' => 3050,
+            });
+            $pdo = new \PDO($dsn, $username, $password, $options);
+        } catch (\PDOException $exception) {
+            // Share a short cooldown across requests without storing credentials or driver messages.
+            if ($failure) {
+                $failure->set(true)->expiresAfter(15);
+                $this->cache->save($failure);
+            }
+            throw $exception;
+        }
         if ('pgsql' === $pdoDriver) $pdo->exec('SET statement_timeout = 8000');
         return $this->connections[$key] = $pdo;
+    }
+
+    private function assertTcpReachable(string $host, int $port): void
+    {
+        $target = str_contains($host, ':') && !str_starts_with($host, '[') ? '['.$host.']' : $host;
+        $socket = @stream_socket_client(sprintf('tcp://%s:%d', $target, $port), $errorCode, $errorMessage, 2, STREAM_CLIENT_CONNECT);
+        if (is_resource($socket)) {
+            fclose($socket);
+            return;
+        }
+
+        $exception = new \PDOException('ERP database endpoint unavailable.');
+        $exception->errorInfo = ['08001', '08001', 'TCP endpoint unavailable'];
+        throw $exception;
     }
 
     /** @param array<string, mixed> $settings */
@@ -196,7 +233,7 @@ final class DatabaseSchemaInspector
     {
         $code = (string) ($exception instanceof \PDOException ? ($exception->errorInfo[1] ?? $exception->getCode()) : $exception->getCode());
         return match ($code) {
-            '20009', '20002', '08001', '08006', '08003' => 'O servidor do banco não está acessível. Verifique se o serviço SQL está iniciado e se o endereço e a porta estão disponíveis. Os vínculos foram preservados.',
+            '20009', '20002', '08001', '08006', '08003' => 'O banco configurado não está acessível neste momento. Verifique o serviço do banco, o IP ou DNS e a porta TCP. Os vínculos foram preservados.',
             '20003', 'HYT00', 'HYT01' => 'O banco não respondeu dentro do limite de tempo. Verifique a disponibilidade do serviço e a liberação da porta TCP para este servidor.',
             '4060', '3D000' => 'O banco informado não existe ou o usuário não possui acesso a ele.',
             '229', '42501' => 'O usuário do banco não possui permissão para consultar as tabelas solicitadas.',

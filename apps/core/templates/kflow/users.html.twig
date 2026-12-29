@@ -1,6 +1,233 @@
 {% extends 'base.html.twig' %}
-{% block title %}United Ati · Usuários{% endblock %}{% block page_title %}Usuários{% endblock %}
+
+{% block title %}United Ati · Usuários{% endblock %}
+{% block page_title %}Usuários{% endblock %}
+
 {% block main %}
-<section class="kflow-page-heading kflow-page-heading--compact"><div><span class="kflow-eyebrow">Configurações United Ati</span><h1>Usuários da plataforma</h1><p>Somente o KAdmin cadastra usuários, empresas e permissões.</p></div></section>
-<div class="kflow-company-layout"><section class="kflow-surface"><h2>Novo usuário</h2><form action="{{ path('kflow_users_save') }}" method="post" class="kflow-form-grid"><input type="hidden" name="_token" value="{{ csrf_token('save-platform-user') }}"><div><label class="form-label">Usuário</label><input class="form-control" name="username" required></div><div><label class="form-label">Nome</label><input class="form-control" name="full_name" required></div><div><label class="form-label">E-mail</label><input class="form-control" name="email" type="email" required></div><div><label class="form-label">Senha inicial</label><input class="form-control" name="password" type="password" minlength="8" required></div><div class="kflow-form-grid__wide"><div class="kflow-company-picker" data-company-picker><div class="kflow-company-picker__tabs" role="tablist" aria-label="Empresas permitidas"><button type="button" class="is-active" role="tab" aria-selected="true"><i class="bi bi-buildings"></i>Empresas permitidas <span data-company-selected-count>0</span></button></div><div class="kflow-company-picker__tools"><div class="input-group"><span class="input-group-text"><i class="bi bi-search"></i></span><input class="form-control" type="search" placeholder="Pesquisar empresa..." data-company-filter></div><button class="btn btn-sm btn-outline-primary" type="button" data-company-select-visible>Marcar resultados</button></div><div class="kflow-company-picker__list" data-company-list>{% for company in companies %}<label data-company-option><input type="checkbox" name="companies[]" value="{{ company.id }}"><span><strong>{{ company.name }}</strong><small>{{ company.holdingName ?: company.document ?: 'Empresa cadastrada' }}</small></span></label>{% else %}<p>Nenhuma empresa cadastrada.</p>{% endfor %}</div></div></div><div class="kflow-form-grid__wide"><span class="form-label">Menus permitidos</span><div class="kflow-permission-options">{% for key, label in menuOptions %}<label><input type="checkbox" name="permissions[]" value="{{ key }}" {{ key in ['dashboard', 'products', 'clients', 'connections'] ? 'checked' }}><span>{{ label }}</span></label>{% endfor %}</div></div><div class="kflow-company-layout__action"><button class="btn btn-primary" type="submit"><i class="bi bi-person-add"></i>Salvar usuário</button></div></form></section><section class="kflow-surface"><h2>Contas cadastradas</h2><div class="kflow-company-list">{% for user in users %}<div><span><strong>{{ user.userIdentifier }}</strong><small>{{ user.fullName }} · {{ user.email }}</small></span><span class="badge text-bg-light">{{ 'ROLE_ADMIN' in user.roles ? 'Administrador' : 'Plataforma' }}</span></div>{% endfor %}</div></section></div>
+    <section class="kflow-page-heading kflow-page-heading--compact">
+        <div>
+            <span class="kflow-eyebrow">Configurações United Ati</span>
+            <h1>Usuários da plataforma</h1>
+            <p>Cadastre uma conta, vincule cada empresa e conexão ERP permitida e, quando necessário, identifique o usuário e o centro de custo existentes no ERP.</p>
+        </div>
+    </section>
+
+    {% if kflow_govern() %}<a class="btn btn-outline-primary mb-3 me-2" href="{{ path('kflow_approval_levels') }}">Níveis e alçadas</a><a class="btn btn-outline-primary mb-3" href="{{ path('kflow_company_administrators') }}">Administradores por empresa</a>{% endif %}<div class="kflow-company-layout">
+        <section class="kflow-surface">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+                <div>
+                    <h2 class="mb-1" data-platform-user-heading>Nova conta</h2>
+                    <p class="mb-0 text-muted small">Selecione uma conta existente para editar seus vínculos ou preencha os dados para criar uma nova.</p>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-new-platform-user>
+                    <i class="bi bi-plus-lg"></i> Nova conta
+                </button>
+            </div>
+
+            <form action="{{ path('kflow_users_save') }}" method="post" class="kflow-form-grid" data-platform-user-form>
+                <input type="hidden" name="_token" value="{{ csrf_token('save-platform-user') }}">
+                <input type="hidden" name="user_id" value="" data-platform-user-id>
+
+                <div class="kflow-form-grid__wide">
+                    <label class="form-label" for="platform-user-existing">Conta da plataforma</label>
+                    <select id="platform-user-existing" class="form-select" data-platform-user-select>
+                        <option value="">Criar uma nova conta</option>
+                        {% for account in users %}
+                            {% if account.userIdentifier|lower != 'kadmin' %}
+                                {% set selectedMemberships = membershipSelections[account.id]|default([]) %}
+                                <option
+                                    value="{{ account.id }}"
+                                    data-username="{{ account.userIdentifier|e('html_attr') }}"
+                                    data-user-type="{{ 'ROLE_ADMIN' in account.roles ? 'admin' : ('ROLE_APPROVER' in account.roles ? 'approver' : 'normal') }}"
+                                    data-name="{{ account.fullName|default('')|e('html_attr') }}"
+                                    data-email="{{ account.email|default('')|e('html_attr') }}"
+                                    data-approval-users="{{ account.approvalUserIds|json_encode|e('html_attr') }}"
+                                    data-managed-users="{{ account.managedUserIds|json_encode|e('html_attr') }}"
+                                    data-memberships="{{ selectedMemberships|json_encode|e('html_attr') }}"
+                                >{{ account.fullName ?: account.userIdentifier }} · {{ account.userIdentifier }}</option>
+                            {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="platform-user-username">Usuário</label>
+                    <input id="platform-user-username" class="form-control" name="username" minlength="2" maxlength="50" required autocomplete="username" data-platform-user-username>
+                </div>
+                <div class="kflow-form-grid__wide">
+                    <label class="form-label" for="platform-user-type">Tipo de usuário</label>
+                    <select class="form-select" id="platform-user-type" name="user_type" data-platform-user-type><option value="normal">Normal — somente os processos liberados</option><option value="approver">Aprovador — demandas dos usuários vinculados</option><option value="admin">Administrador — todos os processos e configurações</option></select>
+                    <small>Marque as empresas e filiais permitidas, inclusive para administradores. Somente KAdmin tem acesso global.</small>
+                </div>
+                {% if app.user.userIdentifier|lower == 'kadmin' %}
+                <fieldset class="kflow-form-grid__wide"><legend class="h6">Usuários que este administrador pode visualizar e gerenciar</legend>
+                <p class="small text-muted">Delegação explícita. Sem seleção, não poderá editar outras contas. KAdmin é protegido; as empresas também devem estar autorizadas.</p>
+                <div class="kflow-approver-users">{% for account in users %}{% if account.userIdentifier|lower != 'kadmin' %}<label class="d-flex gap-2 p-2"><input type="checkbox" name="managed_users[]" value="{{ account.id }}">{{ account.fullName ?: account.userIdentifier }} · {{ account.userIdentifier }}</label>{% endif %}{% endfor %}</div></fieldset>
+                {% endif %}
+                <fieldset class="kflow-form-grid__wide" data-approver-users hidden>
+                    <legend class="h6">Aprova demandas de quais usuários?</legend>
+                    <p class="text-muted small">Selecione os autores. O aprovador precisa ter acesso às empresas e filiais. Demandas próprias também exigem uma aprovação explícita antes do envio.</p>
+                    <input type="search" class="form-control mb-2" placeholder="Filtrar usuários" aria-label="Filtrar usuários para aprovação" data-approver-search>
+                    <div class="kflow-approver-users">
+                    {% for account in users %}<label class="d-flex gap-2 align-items-center p-2" data-approver-option><input type="checkbox" name="approval_users[]" value="{{ account.id }}"> <span>{{ account.fullName ?: account.userIdentifier }} · {{ account.userIdentifier }}</span></label>{% endfor %}
+                    </div>
+                </fieldset>
+                <div>
+                    <label class="form-label" for="platform-user-name">Nome</label>
+                    <input id="platform-user-name" class="form-control" name="full_name" maxlength="191" required autocomplete="name" data-platform-user-name>
+                </div>
+                <div>
+                    <label class="form-label" for="platform-user-email">E-mail</label>
+                    <input id="platform-user-email" class="form-control" name="email" type="email" maxlength="180" required autocomplete="email" data-platform-user-email>
+                </div>
+                <div>
+                    <label class="form-label" for="platform-user-password" data-platform-user-password-label>Senha inicial</label>
+                    <input id="platform-user-password" class="form-control" name="password" type="password" minlength="8" required autocomplete="new-password" data-platform-user-password>
+                    <small class="form-text" data-platform-user-password-help>Use ao menos oito caracteres.</small>
+                </div>
+
+                <div class="kflow-form-grid__wide">
+                    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+                        <div>
+                            <span class="form-label mb-0">Empresas, conexões e usuário do ERP</span>
+                            <p class="text-muted small mb-0">Marque somente as conexões que a conta poderá acessar. Cada vínculo pode ter uma identidade e centro de custo próprios.</p>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3"><label class="col-md-6">Empresa<select class="form-select" data-company-filter><option value="">Todas autorizadas</option></select></label><label class="col-md-6">Filial<select class="form-select" data-branch-filter><option value="">Todas as filiais</option></select></label></div>
+                    <p class="small">Filtre uma empresa e uma filial, preencha o vínculo e use “Aplicar à empresa” para copiar às demais filiais. Depois ajuste individualmente as exceções. Os filtros não desmarcam vínculos.</p>
+                    <div class="row g-3" data-platform-user-connections>
+                        {% for company in companies %}
+                            {% set companyConnections = connectionsByCompany[company.id]|default([]) %}
+                            <div class="col-12" data-branch-card data-company-key="{{ company.organization ? 'org-'~company.organization.id : 'company-'~company.id }}" data-company-label="{{ company.organization ? company.organization.name : company.name }}" data-branch-id="{{ company.id }}" data-branch-label="{{ company.branchCode ?: company.name }}">
+                                <div class="border rounded-3 p-3 bg-body-tertiary">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                        <div>
+                                            <strong>{{ company.name }}</strong>
+                                            <small class="d-block text-muted">{{ company.holdingName ?: company.document ?: 'Empresa cadastrada' }}</small>
+                                        </div>
+                                        <span class="badge text-bg-light">{{ companyConnections|length }} conexão(ões) ativa(s)</span>
+                                    </div>
+
+                                    {% for connection in companyConnections %}
+                                        {% set connectionMethodLabel = {
+                                            'database': 'Banco de dados',
+                                            'api': 'API',
+                                            'webservice': 'WebService'
+                                        }[connection.connectionMethod]|default('Não configurado') %}
+                                        <article class="border rounded-3 p-3 mb-2 bg-white" data-connection-card data-connection-id="{{ connection.id }}" data-erp-name="{{ connection.erpName }}">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm mb-2" data-copy-company>Aplicar este vínculo a todas as filiais desta empresa</button>
+                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                                <label class="form-check mb-0 fw-semibold">
+                                                    <input class="form-check-input" type="checkbox" name="connections[]" value="{{ connection.id }}" data-connection-checkbox>
+                                                    <span class="form-check-label">{{ connection.erpName }} · {{ connectionMethodLabel }}</span>
+                                                </label>
+                                                <button class="btn btn-outline-primary btn-sm" type="button" data-erp-directory data-url="{{ path('kflow_users_connection_directory', {connection: connection.id}) }}">
+                                                    <i class="bi bi-people"></i> Consultar usuários do ERP
+                                                </button>
+                                            </div>
+
+                                            <label class="form-check mb-2">
+                                                <input type="checkbox" class="form-check-input" data-platform-only name="erp_identity[{{ connection.id }}][platform_only]" value="1">
+                                                <strong>Somente United Ati</strong>
+                                                <small class="d-block">Sem usuário pessoal no ERP. O envio usa kflow360 nesta filial e registra a autoria.</small>
+                                            </label>
+                                            <details class="mb-2"><summary>Departamentos permitidos</summary>
+<small>Sem seleção libera todos os departamentos ativos desta filial.</small>
+{% for dep in departmentsByConnection[connection.id]|default([]) %}<label class="d-block"><input type="checkbox" data-allowed-dept data-link="{{ [dep.cost_center,dep.name]|json_encode|e('html_attr') }}" name="erp_identity[{{ connection.id }}][departments][]" value="{{ dep.id }}"> {{ dep.cost_center }}-{{ dep.name }}</label>{% else %}<p>Cadastre o departamento em Finanças → Lançamentos.</p>{% endfor %}</details>
+<label data-department-mode-wrap hidden class="form-check mb-2"><input class="form-check-input" type="checkbox" name="erp_identity[{{ connection.id }}][department_mode]" value="1" data-department-mode> Centro de custo pelo departamento da compra<small class="d-block">O centro pessoal é opcional para compras. Reembolsos usam o centro pessoal.</small></label>
+                                            <div class="row g-2">
+                                                <div class="col-12">
+                                                    <label class="form-label mb-1">Usuário padrão no ERP desta filial</label>
+                                                    <select class="form-select form-select-sm" data-erp-user-select disabled>
+                                                        <option value="">Preencha manualmente ou consulte o ERP</option>
+                                                    </select>
+                                                    <small class="form-text" data-erp-directory-status>Este vínculo identifica o solicitante nesta filial. No documento, escolha o departamento de destino para definir o centro de custo.</small>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label mb-1">Identificador ERP</label>
+                                                    <input class="form-control form-control-sm" name="erp_identity[{{ connection.id }}][identifier]" maxlength="160" data-erp-identity="identifier" placeholder="Código ou login">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label mb-1">Nome no ERP</label>
+                                                    <input class="form-control form-control-sm" name="erp_identity[{{ connection.id }}][name]" maxlength="220" data-erp-identity="name" placeholder="Nome exibido">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label mb-1">E-mail ERP</label>
+                                                    <input class="form-control form-control-sm" type="email" name="erp_identity[{{ connection.id }}][email]" maxlength="180" data-erp-identity="email" placeholder="E-mail no ERP">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label mb-1">Centro de custo</label>
+                                                    <input class="form-control form-control-sm" name="erp_identity[{{ connection.id }}][cost_center_code]" maxlength="80" data-erp-identity="cost_center_code" placeholder="Código do centro de custo">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label mb-1">Descrição do centro de custo</label>
+                                                    <input class="form-control form-control-sm" name="erp_identity[{{ connection.id }}][cost_center_name]" maxlength="180" data-erp-identity="cost_center_name" placeholder="Descrição">
+                                                </div>
+                                            </div>
+                                        </article>
+                                    {% else %}
+                                        <div class="alert alert-light border mb-0">Nenhuma conexão ERP ativa para esta empresa. Cadastre-a em Configurações de Conexão antes de liberar o acesso.</div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="col-12"><div class="alert alert-light border mb-0">Cadastre uma empresa antes de criar os vínculos de acesso.</div></div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="kflow-form-grid__wide">
+                    <span class="form-label">Menus permitidos</span>
+                    <div class="kflow-permission-options" data-platform-user-permissions>
+                        {% for key, label in menuOptions %}
+                            {% if key != 'connections' %}<label><input type="checkbox" name="permissions[]" value="{{ key }}" data-platform-permission {{ key in ['dashboard', 'products', 'clients'] ? 'checked' }}><span>{{ label }}</span></label>{% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="kflow-company-layout__action">
+                    <button class="btn btn-primary" type="submit" data-platform-user-submit><i class="bi bi-person-check"></i> Salvar usuário e vínculos</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="kflow-surface">
+            <h2>Contas cadastradas</h2>
+            <p class="text-muted small">Edite uma conta para trocar permissões, conexões e identidade ERP. KAdmin mantém acesso irrestrito.</p>
+            <div class="kflow-company-list">
+                {% for account in users %}
+                    {% set memberships = membershipsByUser[account.id]|default([]) %}
+                    <div class="align-items-start gap-3">
+                        <span>
+                            <strong>{{ account.fullName ?: account.userIdentifier }}</strong>
+                            <small>{{ account.userIdentifier }} · {{ account.email }}</small>
+                            {% if memberships is not empty %}
+                                <small class="mt-1">
+                                    {% for membership in memberships %}
+                                        {{ membership.company.name }}{% if membership.erpConnection %} · {{ membership.erpConnection.erpName }}{% endif %}{% if membership.erpIdentifier %} · {{ membership.erpIdentifier }}{% endif %}{% if not loop.last %}<br>{% endif %}
+                                    {% endfor %}
+                                </small>
+                            {% else %}
+                                <small class="text-warning-emphasis mt-1">Sem empresa ou conexão liberada.</small>
+                            {% endif %}
+                        </span>
+                        <span class="d-flex flex-wrap align-items-center justify-content-end gap-2">
+                            {% if account.userIdentifier|lower == 'kadmin' %}
+                                <span class="badge text-bg-dark">KAdmin · acesso total</span>
+                            {% else %}
+                                <button class="btn btn-outline-primary btn-sm" type="button" data-edit-platform-user data-user-id="{{ account.id }}"><i class="bi bi-pencil"></i> Editar</button>
+                                <form action="{{ path('kflow_users_delete', {user: account.id}) }}" method="post" class="d-inline" onsubmit="return confirm('Excluir a conta {{ account.userIdentifier|e('js') }} e seus vínculos? Esta ação não apaga dados operacionais.')">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('delete-platform-user-' ~ account.id) }}">
+                                    <button class="btn btn-outline-danger btn-sm" type="submit"><i class="bi bi-trash"></i> Excluir</button>
+                                </form>
+                            {% endif %}
+                        </span>
+                    </div>
+                {% else %}
+                    <p class="mb-0 text-muted">Nenhuma conta cadastrada.</p>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
 {% endblock %}

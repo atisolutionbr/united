@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\{ErpConnection, User};
 use App\Service\{KFlowAccess, LookupCatalog, PurchasingCatalog, DatabaseSchemaInspector, ProcessGateway};
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\{Request, Response, JsonResponse};
 use Symfony\Component\Routing\Attribute\Route;
@@ -13,7 +14,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_USER')]
 final class LookupController extends AbstractController
 {
-    public function __construct(private readonly EntityManagerInterface $em, private readonly KFlowAccess $access, private readonly LookupCatalog $lookups, private readonly DatabaseSchemaInspector $schema) {}
+    public function __construct(private readonly EntityManagerInterface $em, private readonly KFlowAccess $access, private readonly LookupCatalog $lookups, private readonly DatabaseSchemaInspector $schema, private readonly LoggerInterface $logger) {}
     private function connection(string $permission): ErpConnection
     {
         $user = $this->getUser();
@@ -23,31 +24,52 @@ final class LookupController extends AbstractController
         return $c;
     }
 
-    #[Route('/unitedati/lookups/{form}/{field}', name: 'united_lookup', requirements: ['form' => 'requests|requisitions', 'field' => '[a-z_]+'], methods: ['GET'])]
-    public function search(string $form, string $field, Request $request): JsonResponse
+    #[Route('/kflow/lookups/{form}/{field}', name: 'kflow_lookup', requirements: ['form' => 'requests|requisitions|purchase-orders|product-needs', 'field' => '[a-z_]+'], methods: ['GET'])]
+    public function search(string $form, string $field, Request $request, \App\Service\CatalogTotals $totals, \App\Service\PurchaseOrderFeed $feed): JsonResponse
     {
-        $c = $this->connection('requests' === $form ? 'solicitation' : 'requisition');
-        if (!isset(\App\Service\IntegrationFields::forConnection($c, $form, PurchasingCatalog::fields($form))[$field])) throw $this->createNotFoundException();
+        $c = $this->connection(match ($form) {'product-needs'=>'product_needs','requests'=>'solicitation','purchase-orders'=>'orders',default=>'requisition'});
+        if (!isset(\App\Service\IntegrationFields::forConnection($c, $form, PurchasingCatalog::fields($form))[$field]) && !in_array($field, LookupCatalog::FIELDS, true)) throw $this->createNotFoundException();
         try {
             $term = mb_substr(trim((string) $request->query->get('q')), 0, 120);
+            if ($form==='purchase-orders' && $field==='supplier_code' && $request->query->getBoolean('suggest')) {
+                $request->getSession()->save();
+                if($term==='')return $this->json(['items'=>[]]);
+                return $this->json($feed->suggest($c,$term,max(1,$request->query->getInt('page')),null));
+            }
             $source = $this->lookups->source($c, $form, $field);
-            $result = $this->lookups->search($c, $form, $field, $term, min(10000, max(1, $request->query->getInt('page', 1))));
-            $choices = array_filter($request->getSession()->get('united_lookup_choices', []), static fn ($item) => $item['expires'] > time());
+            if(($source['adapter']??'')==='senior_service_directory')$source['_term']=$term;
+            // Do not keep the session locked while waiting for the ERP. New searches can supersede this one.
+            $request->getSession()->save();
+            if ($field==='product' && $term!=='' && $request->query->getBoolean('catalog') && $c->getErpName()==='Senior' && $source['method']==='webservice') {
+                try { return $this->json($feed->suggest($c,$term,max(1,$request->query->getInt('page')),$source)); }
+                catch (\Throwable $e) { $this->logger->info('Pesquisa pelo catálogo vinculado', ['connection'=>$c->getId(),'reason'=>$e::class]); }
+            }
+            if ($request->query->getBoolean('total') && in_array($field,['product','service'],true) && $source['method']!=='database') return $this->json($totals->refresh($c,$source));
+            $result = $this->lookups->search($c, $form, $field, $term, max(1, $request->query->getInt('page', 1)));
+            // The item editor consumes catalogue rows, not header lookup tokens. Warming
+            // thousands of rows must not evict the user's selected account/user tokens.
+            if ($request->query->getBoolean('catalog') && in_array($field,['product','service'],true)) return $this->json($result);
+            $choices = array_filter($request->getSession()->get('kflow_lookup_choices', []), static fn ($item) => $item['expires'] > time());
             foreach ($result['items'] as &$item) {
                 $item['token'] = bin2hex(random_bytes(24));
                 $choices[$item['token']] = ['connection' => $c->getId(), 'form' => $form, 'field' => $field, 'value' => $item['value'], 'label' => $item['label'], 'company' => $item['company'], 'source' => hash('sha256', json_encode($source)), 'expires' => time() + 3600];
             }
-            $request->getSession()->set('united_lookup_choices', array_slice($choices, -3000, null, true));
+            $request->getSession()->set('kflow_lookup_choices', array_slice($choices, -3000, null, true));
             return $this->json($result);
         } catch (\InvalidArgumentException $e) { return $this->json(['items' => [], 'more' => false, 'error' => $e->getMessage()], 422); }
-        catch (\Throwable $e) { return $this->json(['items' => [], 'more' => false, 'error' => 'Não foi possível consultar a lista. Confira o vínculo e a conexão do ERP.'], 502); }
+        catch (\Throwable $e) {
+            $reference = bin2hex(random_bytes(6));
+            // Keep credentials, SOAP bodies and customer records out of support logs.
+            $this->logger->warning('ERP catalogue consultation failed', ['reference' => $reference, 'connection' => $c->getId(), 'form' => $form, 'field' => $field, 'page' => $request->query->getInt('page', 1), 'count' => $request->query->getBoolean('total'), 'error_type' => $e::class, 'fault_code' => $e instanceof \SoapFault ? $e->faultcode : null]);
+            return $this->json(['items' => [], 'more' => false, 'reference' => $reference, 'error' => 'O ERP não concluiu esta consulta. Os produtos já carregados foram preservados. Tente novamente.'], 502);
+        }
     }
 
-    #[Route('/unitedati/lookup-settings/{form}', name: 'united_lookup_settings', requirements: ['form' => 'requests|requisitions|products'], methods: ['GET', 'POST'])]
+    #[Route('/kflow/lookup-settings/{form}', name: 'kflow_lookup_settings', requirements: ['form' => 'requests|requisitions|purchase-orders|products|services'], methods: ['GET', 'POST'])]
     public function configure(string $form, Request $request): Response
     {
         $c = $this->connection('connections');
-        $fields = 'products' === $form ? ['product' => ['label' => 'Produto']] : array_filter(\App\Service\IntegrationFields::forConnection($c, $form, PurchasingCatalog::fields($form)), static fn ($f, $key) => 'product' !== $key && in_array($f['type'], ['text', 'textarea'], true), ARRAY_FILTER_USE_BOTH);
+        $fields = 'products' === $form ? ['product' => ['label' => 'Produto']] : ('services' === $form ? ['service' => ['label' => 'Serviço']] : array_filter(\App\Service\IntegrationFields::forConnection($c, $form, PurchasingCatalog::fields($form)), static fn ($f, $key) => 'product' !== $key && in_array($f['type'], ['text', 'textarea'], true), ARRAY_FILTER_USE_BOTH));
         $field = (string) $request->query->get('field', array_key_first($fields));
         if (!isset($fields[$field])) throw $this->createNotFoundException();
         $defaultMethod = $c->getConnectionMethod() ?: 'database';
@@ -63,10 +85,12 @@ final class LookupController extends AbstractController
             try {
                 $enabled = $request->request->getBoolean('enabled');
                 if ($enabled) {
-                    if ('products' === $form && !empty($source['mapping_form'])) {
-                        $mapping = LookupCatalog::productMapping($settings, $method, $source['mapping_form']);
-                        if (empty($mapping['product_code']) || empty($mapping['product_name'])) throw new \InvalidArgumentException('Vincule código e nome no formulário de Produtos antes de relacioná-lo à lista.');
-                        $source = array_replace($source, ['value' => $mapping['product_code'], 'label' => $mapping['product_name'], 'barcode' => $mapping['barcode'] ?? '', 'company_column' => $mapping['company'] ?? '']);
+                    if (in_array($form, ['products', 'services'], true) && !empty($source['mapping_form'])) {
+                        $isService = 'services' === $form;
+                        $mapping = LookupCatalog::catalogMapping($settings, $method, $source['mapping_form'], $form);
+                        $codeKey = $isService ? 'service_code' : 'product_code'; $nameKey = $isService ? 'service_name' : 'product_name';
+                        if (empty($mapping[$codeKey]) || empty($mapping[$nameKey])) throw new \InvalidArgumentException('Vincule código e nome no formulário de '.($isService ? 'Serviços' : 'Produtos').' antes de relacioná-lo à lista.');
+                        $source = array_replace($source, ['value' => $mapping[$codeKey], 'label' => $mapping[$nameKey], 'barcode' => $mapping['barcode'] ?? '', 'company_column' => $mapping['company'] ?? '']);
                         if ('database' === $method) $source['table'] = $settings['bindings'][$source['mapping_form']]['table'] ?? '';
                     }
                     if ('database' === $method) {
@@ -90,16 +114,17 @@ final class LookupController extends AbstractController
                 $settings['lookup_sources'][$form][$field]['enabled'] = $enabled;
                 $c->setSettingsForMethod($method, $settings); $this->em->flush();
                 $this->addFlash('success', 'Origem da lista salva. A consulta usará este vínculo.');
-                return $this->redirectToRoute('united_lookup_settings', ['form' => $form, 'field' => $field, 'method' => $method]);
+                return $this->redirectToRoute('kflow_lookup_settings', ['form' => $form, 'field' => $field, 'method' => $method]);
             } catch (\InvalidArgumentException $e) { $error = $e->getMessage(); }
         } elseif ($request->query->has('table')) $source['table'] = (string) $request->query->get('table');
         $tables = 'database' === $method ? $this->schema->tables($settings) : ['tables' => [], 'error' => null];
         $columns = 'database' === $method && !empty($source['table']) ? $this->schema->columns($settings, $source['table']) : ['columns' => [], 'error' => null];
-        $productForms = ['products' => 'Produtos'];
-        foreach ($settings['form_catalog'] ?? [] as $entry) if (($entry['template'] ?? '') === 'products') $productForms[$entry['id']] = $entry['label'];
+        $catalogTemplate = 'services' === $form ? 'services' : 'products';
+        $productForms = [$catalogTemplate => $catalogTemplate === 'services' ? 'Serviços' : 'Produtos'];
+        foreach ($settings['form_catalog'] ?? [] as $entry) if (($entry['template'] ?? '') === $catalogTemplate) $productForms[$entry['id']] = $entry['label'];
         foreach ($settings['deleted_forms'] ?? [] as $deleted) unset($productForms[$deleted]);
         $relationships = [];
-        $displayFields = 'products' === $form ? $fields : ['product' => ['label' => 'Produto']] + $fields;
+        $displayFields = in_array($form, ['products', 'services'], true) ? $fields : ['product' => ['label' => 'Produto'], 'service' => ['label' => 'Serviço']] + $fields;
         foreach ($displayFields as $key => $definition) {
             try { $related = $this->lookups->source($c, $form, $key); $relationships[] = ['key' => $key, 'label' => $definition['label'], 'method' => $related['method'], 'origin' => $related['table'] ?? $related['operation'] ?? '', 'code' => $related['value'] ?? '', 'name' => $related['label'] ?? '']; }
             catch (\InvalidArgumentException $e) { $relationships[] = ['key' => $key, 'label' => $definition['label'], 'method' => '', 'origin' => $e->getMessage(), 'code' => '', 'name' => '']; }

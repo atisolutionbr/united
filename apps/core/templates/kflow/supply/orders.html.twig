@@ -1,0 +1,24 @@
+{% extends 'base.html.twig' %}
+{% block title %}Ordens de compra · United Ati{% endblock %}
+{% block page_title %}Ordens de compra{% endblock %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">Suprimentos · {{ c.company.name }}</span><h1>Ordens de compra</h1>
+<p>Produtos e serviços · {{ c.erpName }} e United Ati</p></div>
+<div class="kf-tabs"><a href="{{ path('kflow_procurement',{view:'orders'}) }}">Ordens de cotação</a><a class="active" href="{{ path('kflow_documents',{kind:'purchase-orders'}) }}">＋ Nova ordem</a></div></section>
+<section class="kflow-surface mb-3">
+<form class="row g-2 align-items-end mb-3" data-oc-filter method="get">
+{% for k,label in {numOcp:'Nº ERP ou portal',codFor:'Fornecedor',buyer:'Comprador',item:'Produto ou serviço',datEmiIni:'Emissão de',datEmiFim:'Até'} %}
+<label class="col-6 col-lg-{{ k in ['codFor','item'] ? 3 : 2 }}">{{ label }}
+<input class="form-control" type="{{ k starts with 'dat'?'date':'text' }}" name="{{ k }}" maxlength="100" value="{{ filters[k] }}" placeholder="{{ k=='codFor'?'Código, CPF, CNPJ ou nome':(k in ['item','buyer']?'Código ou nome':'') }}"></label>
+{% endfor %}
+{% for k,choices in {lineType:{product:'Produtos',service:'Serviços'},origin:{erp:'ERP',portal:'United Ati'},sitOcp:states} %}
+<label class="col-6 col-lg-2">{{ {lineType:'Tipo de item',origin:'Origem',sitOcp:'Situação no ERP'}[k] }}
+<select class="form-select" name="{{ k }}"><option value="">Todas</option>{% for code,label in choices %}<option value="{{ code }}" {{ code==filters[k]?'selected' }}>{{ k=='sitOcp'?code~' · ':'' }}{{ label }}</option>{% endfor %}</select></label>
+{% endfor %}
+<div class="col d-flex gap-2"><button class="btn btn-primary">Consultar</button><a class="btn btn-outline-primary" href="{{ path('kflow_order_board') }}">Limpar</a></div>
+</form>
+<div data-oc-panel aria-live="polite">Consultando as últimas 20 ordens…</div>
+</section>
+<details><summary class="fs-5 mb-3">Aprovações e histórico do portal</summary>
+{% include 'kflow/_summary.html.twig' %}{% include 'kflow/purchasing/_grid.html.twig' %}</details>
+{% endblock %}

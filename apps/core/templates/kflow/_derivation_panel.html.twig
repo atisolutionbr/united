@@ -1,0 +1,12 @@
+<section class="kflow-surface mb-3" data-derivation-panel>
+    <h2>Produtos · Derivação</h2>
+    <p>Vincule as variações pela chave do produto. A configuração vale para a empresa, filial e ERP selecionados.</p>
+    <form action="{{ path('kflow_derivation_toggle') }}" method="post" data-derivation-enable>
+        <input type="hidden" name="_token" value="{{ csrf_token('derivations-'~derivationConnection.id) }}">
+        <label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1" {{ derivationConfig.enabled|default(false) ? 'checked' }}> <strong>Derivação</strong> — consultar variações do produto</label>
+        <small data-derivation-enable-status role="status"></small>
+    </form>
+    <nav class="nav nav-tabs my-3" aria-label="Parametrização de derivação"><a class="nav-link" href="{{ path('kflow_derivation_settings') }}">Derivação · origem, campos e chaves</a></nav>
+    {% if derivationConfig.operation|default('') %}<p>Operação configurada: <strong>{{ derivationConfig.operation }}</strong></p>{% endif %}
+    {% include 'kflow/_derivation_probe.html.twig' %}
+</section>

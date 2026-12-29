@@ -6,13 +6,11 @@ use App\Entity\ErpConnection;
 use App\Entity\ErpConnectionLog;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final class SeniorWebServiceManager
 {
     public function __construct(
-        private readonly HttpClientInterface $httpClient,
+        private readonly WebServiceTransport $webServiceTransport,
         private readonly EntityManagerInterface $entityManager,
         private readonly ConnectionSecretCipher $secretCipher,
         private readonly SeniorWebServiceCatalog $catalog,
@@ -40,22 +38,20 @@ final class SeniorWebServiceManager
             $message = 'Informe a URL base do WebService Senior antes de testar.';
         } else {
             try {
-                $response = $this->httpClient->request('GET', $wsdlUrl, [
-                    'timeout' => $this->timeout($settings),
-                    'max_duration' => $this->timeout($settings),
-                ]);
-                $statusHttp = $response->getStatusCode();
-                $success = $statusHttp < 500;
-                $message = sprintf('WSDL respondeu HTTP %d.', $statusHttp);
-            } catch (TransportExceptionInterface $exception) {
-                $errorCode = str_contains(strtolower($exception->getMessage()), 'timeout') ? 'TIMEOUT' : 'TRANSPORT_ERROR';
+                $result = $this->webServiceTransport->test($wsdlUrl, $this->timeout($settings), $settings);
+                $statusHttp = $result['status'] ?: null;
+                $success = $result['success'];
+                $message = $result['message'];
+                if (!$success) $errorCode = 0 === $result['status'] ? 'TRANSPORT_ERROR' : 'HTTP_ERROR';
+            } catch (\Throwable $exception) {
+                $errorCode = 'TRANSPORT_ERROR';
                 $message = 'Erro técnico ao testar o endpoint WebService Senior.';
                 $this->logger->warning('Senior WebService connection test failed.', ['exception' => $exception]);
             }
         }
 
         $finishedAt = new \DateTimeImmutable();
-        $elapsedMs = (int) round((hrtime(true) - $started) / 1_000_000);
+        $elapsedMs = isset($result) ? $result['responseTimeMs'] : (int) round((hrtime(true) - $started) / 1_000_000);
         $settings['last_test_at'] = $finishedAt->format(DATE_ATOM);
         $settings['last_test_status'] = $success ? 'SUCESSO' : 'ERRO';
         $settings['last_test_message'] = $message;
@@ -146,13 +142,13 @@ final class SeniorWebServiceManager
         $errorMessage = null;
 
         try {
-            $client = new \SoapClient($wsdlUrl, [
+            $client = $this->webServiceTransport->soapClient($wsdlUrl, [
                 'exceptions' => true,
                 'trace' => true,
                 'cache_wsdl' => WSDL_CACHE_NONE,
                 'connection_timeout' => 3,
                 'stream_context' => stream_context_create(['http'=>['timeout'=>8]]),
-            ]);
+            ], $settings);
             $response = $client->__soapCall($service['method'], [[
                 'usuario' => (string) $settings['username'],
                 'senha' => $this->secretCipher->decrypt((string) $settings['password_encrypted']),
@@ -197,7 +193,7 @@ final class SeniorWebServiceManager
     /** @param array<string, mixed> $settings */
     private function timeout(array $settings): int
     {
-        return max(1, min(8, (int) ($settings['timeout_seconds'] ?? 20)));
+        return max(1, min(45, (int) ($settings['timeout_seconds'] ?? 20)));
     }
 
     /** @param array<string, mixed> $payload

@@ -1,0 +1,23 @@
+{% set connectorName = connectionMethod|default('database') == 'api' ? 'API' : (connectionMethod|default('database') == 'webservice' ? 'WebService' : 'Banco de dados') %}
+{% if syncData.syncFailed|default(false) or syncData.error|default(false) or syncAlways|default(false) or syncData.pending|default(false) or syncData.needsRefresh|default(false) or (syncData.warning|default(false) and not syncData.error|default(false)) %}
+<div
+    data-sync-timeout="{{ syncTimeout|default(15000) }}"
+    data-erp-sync
+    data-error="{{ syncData.error|default(syncData.warning|default(''), true)|e('html_attr') }}"
+    data-connector="{{ connectorName }}"
+    data-refresh-url="{{ refreshUrl }}"
+    data-result="{{ syncData.syncFailed|default(false) or syncData.error|default(false) or syncData.warning|default(false) ? 'error' : 'success' }}"
+    data-auto-refresh="{{ not syncData.error|default(false) and not syncData.warning|default(false) and (syncData.pending|default(false) or syncData.needsRefresh|default(false)) ? '1' : '0' }}"
+    {% if not syncData.pending|default(false) and not syncData.warning|default(false) and not syncData.error|default(false) %}hidden{% endif %}
+    class="alert {{ syncData.warning|default(false) ? 'alert-warning' : 'alert-info' }} d-flex align-items-center justify-content-between gap-3 flex-wrap"
+    role="status"
+>
+    <span data-erp-sync-message>
+        {% if syncData.error|default(false) or syncData.warning|default(false) %}
+            {{ syncData.error|default(syncData.warning|default(''), true) }} O último resultado válido foi preservado.
+        {% else %}
+            Carregando dados via {{ connectorName }} em segundo plano. A tela continua disponível.
+        {% endif %}
+    </span>
+</div>
+{% endif %}

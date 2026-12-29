@@ -1,0 +1,5 @@
+<form method="get" class="d-flex align-items-end gap-2 flex-wrap mb-3" aria-label="Filtrar situação cadastral">
+    {% if partySearch|default(false) %}<label>Pesquisar<input name="party" class="form-control" type="search" placeholder="Código, CNPJ, CPF ou nome" value="{{ searchTerm }}" maxlength="80"></label>{% endif %}
+    <label>Situação<select class="form-select" name="status"><option value="active" {{ catalogStatus == 'active' ? 'selected' }}>Ativos</option><option value="inactive" {{ catalogStatus == 'inactive' ? 'selected' }}>Inativos</option><option value="all" {{ catalogStatus == 'all' ? 'selected' }}>Todos</option></select></label>
+    <button class="btn btn-outline-primary" type="submit">Consultar</button>
+</form>

@@ -8,6 +8,9 @@ final class ErpConnectionProfile
 {
     /** @var array<string, array{label: string, hint: string}> */
     private const PRODUCT_FIELDS = [
+        'status' => ['label'=>'Situação','hint'=>'Situação no ERP: A = ativo; I = inativo.'],
+        'product_class' => ['label'=>'Classe do produto','hint'=>'Necessidade de Produtos: 1 = estoque (requisição), 2 = passagem direta (solicitação). No Senior: claPro.'],
+        'average_price' => ['label'=>'Preço médio orientativo','hint'=>'Valor sugerido para o item; o usuário pode alterá-lo antes do envio.'],
         'company' => ['label' => 'Empresa', 'hint' => 'Empresa ou filial proprietária do produto.'],
         'product_code' => ['label' => 'Código do produto', 'hint' => 'Identificador do produto no ERP.'],
         'barcode' => ['label' => 'Código de barras', 'hint' => 'Campo utilizado na pesquisa de produtos.'],
@@ -61,8 +64,16 @@ final class ErpConnectionProfile
     /** @return array<string, array{label: string, fields: array<string, array{label: string, hint: string}>}> */
     public function databaseForms(): array
     {
-        return [
+        $forms = [
             'products' => ['label' => 'Produtos', 'fields' => self::PRODUCT_FIELDS],
+            'services' => ['label' => 'Serviços', 'fields' => [
+                'family' => ['label' => 'Família', 'hint' => 'Código da família de serviços no ERP.'],
+                'notes' => ['label' => 'Observação', 'hint' => 'Observação do cadastro do serviço, até 250 caracteres.'],
+                'company' => ['label' => 'Empresa', 'hint' => 'Empresa ou filial proprietária do serviço.'],
+                'service_code' => ['label' => 'Código do serviço', 'hint' => 'Identificador do serviço no ERP.'],
+                'service_name' => ['label' => 'Nome do serviço', 'hint' => 'Descrição principal do serviço.'],
+                'unit' => ['label' => 'Unidade de medida', 'hint' => 'Unidade de contratação ou apontamento.'],
+            ]],
             'requests' => ['label' => 'Solicitações', 'fields' => array_map(static fn ($f) => $f + ['hint' => 'Informação do processo de compra.'], PurchasingCatalog::fields('requests'))],
             'requisitions' => ['label' => 'Requisições', 'fields' => array_map(static fn ($f) => $f + ['hint' => 'Informação da requisição.'], PurchasingCatalog::fields('requisitions'))],
             'customers' => ['label' => 'Clientes', 'fields' => [
@@ -89,6 +100,15 @@ final class ErpConnectionProfile
                 'phone' => ['label' => 'Telefone', 'hint' => 'Telefone principal de contato.'],
             ]],
         ];
+        foreach (['customers','suppliers','carriers'] as $form) $forms[$form]['fields'] += [
+            'address'=>['label'=>'Endereco','hint'=>'Logradouro do cadastro.'],
+            'city'=>['label'=>'Cidade','hint'=>'Municipio do cadastro.'],
+            'state'=>['label'=>'UF','hint'=>'Estado do cadastro.'],
+            'updated_at'=>['label'=>'Ultima atualizacao','hint'=>'Data da ultima alteracao, utilizada no indicador de atualizacao.'],
+        ];
+        foreach (['products','services','customers','suppliers','carriers'] as $form) $forms[$form]['fields']['status']=['label'=>'Situação do cadastro','hint'=>'Valor de ativo ou inativo conforme o vínculo do ERP. No Senior: A = Ativo, I = Inativo.'];
+        $forms['carriers']['fields']['company']=['label'=>'Empresa','hint'=>'Empresa vinculada à transportadora.'];
+        return $forms;
     }
 
     /** @return array<string, mixed> */
@@ -103,6 +123,8 @@ final class ErpConnectionProfile
                 'token_encrypted' => '',
                 'client_secret_encrypted' => '',
                 'token_configured' => false,
+                'company_code' => '',
+                'branch_code' => '',
             ],
             ErpConnection::METHOD_WEBSERVICE => [
                 'connection_name' => sprintf('%s WebService', $erp),
@@ -110,6 +132,8 @@ final class ErpConnectionProfile
                 'endpoint' => '',
                 'host' => '',
                 'port' => '',
+                'resolve_host' => '',
+                'resolve_ip' => '',
                 'service_key' => 'product',
                 'operation' => 'CadastrarProduto',
                 'username' => '',
@@ -124,6 +148,8 @@ final class ErpConnectionProfile
                 'last_test_message' => '',
                 'webservices' => [],
                 'form_services' => [],
+                'company_code' => '',
+                'branch_code' => '',
             ],
             default => [
                 'driver' => 'sqlserver',
@@ -135,6 +161,8 @@ final class ErpConnectionProfile
                 'table' => '',
                 'credentials_configured' => false,
                 'bindings' => [],
+                'company_code' => '',
+                'branch_code' => '',
             ],
         };
     }
@@ -173,14 +201,20 @@ final class ErpConnectionProfile
     public function settingsFromInput(string $method, array $input, array $existing): array
     {
         $value = static fn (string $key): string => trim((string) ($input[$key] ?? ''));
+        $documentContext = [
+            'company_code' => $this->bounded($value('company_code'), 30),
+            'branch_code' => $this->bounded($value('branch_code'), 30),
+        ];
 
-        return array_replace($existing, match ($method) {
+        return array_replace($existing, $documentContext, match ($method) {
             ErpConnection::METHOD_WEBSERVICE => [
                 'connection_name' => $this->bounded($value('connection_name'), 120),
                 'environment' => in_array($value('environment'), ['PRODUCAO', 'HOMOLOGACAO', 'TESTE', 'DESENVOLVIMENTO', 'AVULSO'], true) ? $value('environment') : 'HOMOLOGACAO',
                 'endpoint' => $value('endpoint'),
                 'host' => $this->bounded($value('host'), 255),
                 'port' => preg_match('/^\d{1,5}$/', $value('port')) ? $value('port') : '',
+                'resolve_host' => $this->bounded($value('resolve_host'), 255),
+                'resolve_ip' => filter_var($value('resolve_ip'), FILTER_VALIDATE_IP) ? $value('resolve_ip') : '',
                 'service_key' => $this->identifier($value('service_key')) ?: 'product',
                 'operation' => $this->bounded($value('operation'), 120),
                 'username' => $this->bounded($value('username'), 180),
@@ -271,13 +305,8 @@ final class ErpConnectionProfile
 
     public static function databaseHost(string $host): string
     {
-        $host = mb_substr(trim($host), 0, 255);
-        // The PHP application runs in Docker locally: localhost would point to
-        // that container, never to SQL Server installed on Windows.
-        if (in_array(strtolower($host), ['localhost', '127.0.0.1', 'localhost\\sqlexpress'], true)
-            && strtolower((string) (getenv('APP_DEPLOYMENT_ENV') ?: $_SERVER['APP_DEPLOYMENT_ENV'] ?? $_ENV['APP_DEPLOYMENT_ENV'] ?? '')) === 'local') {
-            return 'host.docker.internal';
-        }
-        return $host;
+        // Use the address exactly as configured. The platform server connects
+        // through its native driver; customers never depend on our runtime.
+        return mb_substr(trim($host), 0, 255);
     }
 }

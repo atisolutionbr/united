@@ -7,13 +7,14 @@
         {% set count = saved|filter(v => v != '')|length %}
         {% set targetStep = method == 'database' and not table ? 'table' : 'mapping' %}
         {% if table or count or definition.id starts with 'form-' %}
-        <div class="united-form-entry {{ selectedForm == definition.id ? 'is-selected' }}">
+        <div class="kflow-form-entry {{ selectedForm == definition.id ? 'is-selected' }}">
             <a class="kflow-form-chip kflow-form-chip--select {{ table or count ? 'is-bound' }}" href="{{ path('kflow_erp_connect', {erp: erp, method: method, step: targetStep, form: definition.id}) }}" {{ selectedForm == definition.id ? 'aria-current=page' }}>
                 <strong>{{ definition.label }}</strong><small>{{ method == 'database' ? (table ?: 'Tabela ainda não selecionada') : methods[method] }} · {{ count }} campos vinculados</small>
                 {% if definition.id starts with 'form-' %}<small>Adicional · {{ definition.id }}</small>{% endif %}
             </a>
             {% if table or count or definition.id starts with 'form-' %}
-                {% if table and method == 'database' %}<a href="{{ path('united_integration_form', {form: definition.id}) }}">Abrir formulário</a>{% endif %}
+                {% if definition.id starts with 'form-' and (table or count) %}<a href="{{ path('kflow_integration_form', {form: definition.id}) }}">Abrir formulário</a>{% endif %}
+                {% if count or table %}<div class="kflow-form-entry__actions"><a href="{{ path('kflow_write', {form: definition.id, method: method, action: 'insert'}) }}"><i class="bi bi-plus-lg"></i>Cadastrar</a><a href="{{ path('kflow_write_configure', {form: definition.id, method: method, action: 'insert'}) }}"><i class="bi bi-diagram-3"></i>Vínculo de inclusão</a><a href="{{ path('kflow_write_configure', {form: definition.id, method: method, action: 'update'}) }}"><i class="bi bi-pencil-square"></i>Vínculo de atualização</a></div>{% endif %}
                 <button class="btn btn-sm btn-outline-danger" type="button" data-form-delete data-form-id="{{ definition.id }}" data-method="{{ method }}" data-token="{{ csrf_token('delete-integration-form-'~erp~'-'~method~'-'~definition.id) }}" data-url="{{ path('kflow_erp_forms_delete', {erp: erp, form: definition.id}) }}" aria-label="Excluir vínculo do formulário {{ definition.label }}"><i class="bi bi-trash3"></i> Excluir vínculo</button>
             {% endif %}
         </div>

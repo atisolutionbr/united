@@ -1,0 +1,180 @@
+<h1 id="referencia-de-dados-contratos-e-estados">9. Referência de dados, contratos e estados</h1>
+<h2 id="principio-de-persistencia">Princípio de persistência</h2>
+<p>O PostgreSQL do United Ati é o registro durável de identidade, configuração, workflow, auditoria e snapshots. O ERP continua sendo a origem ou destino dos cadastros integrados. O sistema não deve misturar o banco interno com o banco do cliente nem pressupor que ambos estejam na mesma rede.</p>
+<h2 id="agregados-principais">Agregados principais</h2>
+<table>
+<thead>
+<tr>
+<th>Agregado</th>
+<th>Raiz</th>
+<th>Dependências</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Acesso</td>
+<td><code>app_user</code></td>
+<td><code>company_membership</code>, roles e permissões JSON</td>
+</tr>
+<tr>
+<td>Empresa</td>
+<td><code>company</code></td>
+<td>conexões ERP e membro opcional de grupo</td>
+</tr>
+<tr>
+<td>Grupo</td>
+<td><code>kflow_company_group</code></td>
+<td><code>kflow_company_group_member</code></td>
+</tr>
+<tr>
+<td>Integração</td>
+<td><code>erp_connection</code></td>
+<td>revisões, logs, bindings, snapshots e escritas</td>
+</tr>
+<tr>
+<td>Documento</td>
+<td><code>kflow_document</code></td>
+<td>auditoria de processo e processo de compras</td>
+</tr>
+<tr>
+<td>Compras</td>
+<td><code>kflow_procurement</code></td>
+<td>fornecedores, convites, arquivos e avaliações</td>
+</tr>
+</tbody>
+</table>
+<p>Exclusões em cascata existem apenas onde declaradas. Antes de remover empresa, conexão, fornecedor ou processo, revisar todas as FKs nas migrations e preservar histórico exigido legalmente.</p>
+<h2 id="perfil-de-conexao-erp">Perfil de conexão ERP</h2>
+<p><code>erp_connection.connection_settings</code> armazena perfis independentes:</p>
+<pre><code class="language-json">{
+  &quot;profiles&quot;: {
+    &quot;database&quot;: {},
+    &quot;api&quot;: {},
+    &quot;webservice&quot;: {}
+  }
+}
+</code></pre>
+<p><code>connection_method</code> aponta o método ativo; trocar o método não deve apagar os demais. <code>version</code> é optimistic lock do Doctrine. O trigger <code>kflow_connection_history</code> salva a imagem anterior em <code>kflow_connection_revision</code> quando método, settings ou mapeamento legado mudam.</p>
+<p>Campos secretos usam sufixo <code>_encrypted</code> e dependem de <code>APP_SECRET</code>. Senha vazia em uma edição preserva o valor anterior. Alterar <code>APP_SECRET</code> sem migração torna credenciais existentes ilegíveis.</p>
+<h3 id="perfil-database">Perfil database</h3>
+<p>Campos centrais: <code>driver</code>, <code>host</code>, <code>port</code>, <code>database</code>, <code>username</code>, <code>password_encrypted</code>, <code>credentials_configured</code>, <code>bindings</code>, <code>custom_fields</code>, <code>form_catalog</code> e <code>write_bindings</code>.</p>
+<p>Um binding de leitura por formulário contém ao menos tabela e mapeamento:</p>
+<pre><code class="language-json">{
+  &quot;bindings&quot;: {
+    &quot;products&quot;: {
+      &quot;table&quot;: &quot;dbo.E075PRO&quot;,
+      &quot;mapping&quot;: {&quot;product_code&quot;: &quot;CodPro&quot;, &quot;product_name&quot;: &quot;DesPro&quot;}
+    }
+  }
+}
+</code></pre>
+<p>Identificadores de tabela e coluna passam por validação e quoting específico. Valores de usuário devem continuar como parâmetros, nunca concatenados em SQL.</p>
+<h3 id="perfil-api">Perfil API</h3>
+<p>Campos centrais: <code>endpoint</code>, <code>port</code>, <code>authentication</code>, <code>api_key_name</code>, <code>client_id</code>, <code>token_encrypted</code>, <code>client_secret_encrypted</code>, <code>form_mappings</code>, <code>form_queries</code>, <code>form_catalog</code> e <code>write_bindings</code>.</p>
+<p>Operações usam rota relativa iniciada por <code>/</code>, sem <code>//</code> nem esquema. Redirecionamentos são desabilitados. O gateway aceita Bearer, API key e token OAuth previamente configurado; ele não implementa sozinho todo fluxo de obtenção/renovação OAuth.</p>
+<h3 id="perfil-webservice">Perfil WebService</h3>
+<p>Campos centrais: <code>connection_name</code>, <code>environment</code>, <code>endpoint</code>, <code>host</code>, <code>port</code>, <code>username</code>, <code>password_encrypted</code>, <code>timeout_seconds</code>, <code>active</code>, <code>webservices</code>, <code>form_services</code>, <code>form_mappings</code>, <code>form_queries</code> e <code>write_bindings</code>.</p>
+<p>Ambientes válidos: <code>PRODUCAO</code>, <code>HOMOLOGACAO</code>, <code>TESTE</code>, <code>DESENVOLVIMENTO</code> e <code>AVULSO</code>. O formulário aponta para um serviço cadastrado; o serviço aponta para WSDL/endpoint e operação.</p>
+<h2 id="catalogo-de-formularios">Catálogo de formulários</h2>
+<p>Formulários padrões usam chaves estáveis: <code>products</code>, <code>customers</code>, <code>suppliers</code>, <code>carriers</code>, <code>requests</code> e <code>requisitions</code>. Formulários adicionais usam <code>form-&lt;hex&gt;</code> e guardam <code>label</code>, <code>template</code> e campos no perfil.</p>
+<p>Regras:</p>
+<ul>
+<li>O ID é persistente e não deve ser regenerado ao renomear.</li>
+<li>Excluir um formulário remove bindings relacionados apenas após confirmação explícita.</li>
+<li>O mapeamento contém chaves KFlow e caminhos/colunas externos.</li>
+<li>Campos personalizados não podem colidir com campos padrão.</li>
+<li>Consulta remota precisa de operação, <code>items_path</code> e <code>total_path</code> válidos.</li>
+</ul>
+<h2 id="escrita-no-erp">Escrita no ERP</h2>
+<p><code>kflow_erp_write</code> registra uma intenção revisável antes do transporte:</p>
+<table>
+<thead>
+<tr>
+<th>Campo</th>
+<th>Significado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config</code></td>
+<td>Snapshot imutável do binding usado na revisão</td>
+</tr>
+<tr>
+<td><code>payload</code></td>
+<td>Valores validados para envio</td>
+</tr>
+<tr>
+<td><code>record_keys</code></td>
+<td>Chave completa exigida em update</td>
+</tr>
+<tr>
+<td><code>request_key</code></td>
+<td>Idempotency key única</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>review</code>, <code>sending</code>, <code>confirmed</code> ou <code>unconfirmed</code></td>
+</tr>
+<tr>
+<td><code>receipt</code></td>
+<td>Confirmação ou orientação de reconciliação</td>
+</tr>
+<tr>
+<td><code>workflow</code></td>
+<td>Etapas do cadastro quando aplicável</td>
+</tr>
+</tbody>
+</table>
+<p>Antes do envio, o controlador compara o binding atual com <code>config</code>. Divergência invalida a revisão. A mudança para <code>sending</code> é condicional e impede dois cliques concorrentes. Timeout ou exceção após o disparo gera <code>unconfirmed</code>; nunca repetir automaticamente porque o ERP pode ter concluído a operação.</p>
+<p>Para cadastro de produto e demais cadastros sujeitos ao fluxo, as etapas são: Suprimentos, Validação Técnica, Fiscal, Cadastro Técnico, Logística, Compliance, Resultado Final e Integração ERP. Cada avanço exige parecer de 3 a 4.000 caracteres.</p>
+<h2 id="snapshots-de-leitura">Snapshots de leitura</h2>
+<p><code>kflow_erp_snapshot</code> é identificado por conexão, dataset e página. Em sucesso substitui payload, data e latência. Em falha preserva o último payload válido, registra tentativa/erro e evita novas tentativas por 60 segundos. Após cinco minutos o snapshot solicita atualização.</p>
+<p>O snapshot é continuidade operacional, não fonte autoritativa. A interface deve indicar sincronização, aviso e necessidade de atualização. Não transformar snapshot antigo em confirmação de que o ERP atual possui aqueles dados.</p>
+<h2 id="documentos-e-compras">Documentos e compras</h2>
+<p><code>kflow_document</code> guarda requests/requisitions e uma <code>request_key</code> única. <code>kflow_procurement</code> referencia exatamente um documento e contém <code>revision</code> para concorrência otimista e <code>state</code> JSONB.</p>
+<p>Estados principais:</p>
+<pre><code class="language-text">pending -&gt; analysis -&gt; approved -&gt; rfq -&gt; comparison -&gt; ordered -&gt; paid
+                     \-&gt; rejected
+</code></pre>
+<p>Regras relevantes:</p>
+<ul>
+<li>Aprovação respeita o orçamento informado.</li>
+<li>RFQ exige ao menos um fornecedor ativo e prazo não vencido.</li>
+<li>Valores permanecem lacrados até todos os convidados responderem.</li>
+<li>Mapa comparativo só abre após todas as respostas.</li>
+<li>Adjudicação exige proposta existente e válida.</li>
+<li>Recebimento controla quantidade aceita, defeito, falta e saldo.</li>
+<li>Ocorrências graves bloqueiam match até resolução.</li>
+<li>Match exige total faturado, recebimento suficiente, ausência de bloqueio e diferença máxima de 2%.</li>
+<li>Pagamento exige match liberado e data não futura.</li>
+</ul>
+<p>Valores monetários são armazenados em centavos dentro do estado. Quantidades aceitam quatro casas decimais. A revisão do processo deve ser comparada na atualização para impedir perda silenciosa de concorrência.</p>
+<h2 id="convites-e-portal-do-fornecedor">Convites e portal do fornecedor</h2>
+<p>O link público contém token aleatório de 64 caracteres. O banco guarda hash para busca e token cifrado para reapresentação administrativa. Convite expirado retorna 404. A página usa CSRF derivado do hash, <code>noindex</code>, <code>nofollow</code> e <code>Cache-Control: private, no-store</code>.</p>
+<p>Anexos aceitos: JPG, PNG e PDF, até 5 MB. O nome é normalizado, o conteúdo recebe chave aleatória e fica fora da pasta pública. Download interno revalida conexão e permissão.</p>
+<h2 id="auditoria">Auditoria</h2>
+<p><code>OperationalAudit</code> escreve ação, tipo, ID, empresa, usuário, antes/depois, IP, user-agent, rota, método e data. Chaves relacionadas a senha, token, cookie, authorization, credencial, chave privada, cabeçalhos e corpo de requisição são substituídas por <code>[protegido]</code>.</p>
+<p>Auditoria não é substituta de log técnico. Log explica falha do software; auditoria explica ação de negócio. Não gravar payload integral de integração sem passar pela política de redação.</p>
+<h2 id="invariantes-obrigatorias">Invariantes obrigatórias</h2>
+<ol>
+<li>Todo dado de negócio pertence a uma empresa/conexão resolvida no servidor.</li>
+<li><code>ROLE_ADMIN</code> mantém acesso administrativo, mas ações continuam auditáveis.</li>
+<li>Perfil ERP não perde métodos inativos durante edição.</li>
+<li>Segredo nunca volta para HTML, log, flash ou diagnóstico.</li>
+<li>Falha externa preserva binding e último dado confirmado.</li>
+<li>Escrita externa é explícita, revisada, idempotente e reconciliável.</li>
+<li>Transição de processo inválida falha sem alterar estado.</li>
+<li>Cotação permanece lacrada até todos responderem.</li>
+<li>Arquivos privados não são servidos diretamente pelo Nginx.</li>
+<li>Migration aplicada e histórico de integração não são reescritos retroativamente.</li>
+</ol>
+<h2 id="evolucao-do-schema-json">Evolução do schema JSON</h2>
+<p>Como vários contratos residem em JSON, mudanças exigem compatibilidade deliberada:</p>
+<ul>
+<li>Ler formato novo e legado durante a transição.</li>
+<li>Preencher default no serviço, não apenas no template.</li>
+<li>Escrever somente o formato novo após normalização.</li>
+<li>Preservar chaves desconhecidas quando pertencem a outro método.</li>
+<li>Criar teste com snapshot real anonimizado do formato anterior.</li>
+<li>Se o backfill for obrigatório, fazê-lo por migration ou comando idempotente e auditado.</li>
+</ul>

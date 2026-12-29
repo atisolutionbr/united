@@ -12,7 +12,7 @@ final class HealthController
     {
         return new JsonResponse([
             'status' => 'ok',
-            'service' => 'united-core',
+            'service' => 'kflow-core',
             'timezone' => date_default_timezone_get(),
             'checkedAt' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
         ]);

@@ -1,0 +1,19 @@
+{% extends 'base.html.twig' %}
+{% block title %}Cotação RFQ-{{ invitation.procurement_id }} · United Ati{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="/procurement.css?v={{ kflow_release().build }}">{% endblock %}
+{% block body %}
+<main class="container py-5" style="max-width:1040px">
+<header class="mb-4"><img src="/images/united-logo.png" alt="United Ati" width="64" height="64"><span class="kflow-eyebrow d-block mt-3">Portal do fornecedor</span><h1>Cotação RFQ-{{ invitation.procurement_id }}</h1><p>{{ invitation.name }} · resposta até {{ invitation.expires_at|date('d/m/Y H:i') }}</p></header>
+{% for message in app.flashes('success') %}<div class="alert alert-success">{{ message }}</div>{% endfor %}{% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
+<section class="kflow-surface"><span class="kflow-eyebrow">PROPOSTA LACRADA</span><h2>{{ state.description }}</h2><p>Informe valores e prazo por item. Os preços ficam indisponíveis para o comprador até todos os fornecedores convidados responderem.</p>
+<form method="post" enctype="multipart/form-data" class="kflow-form-grid mt-4">
+<input type="hidden" name="_token" value="{{ csrf_token(csrfId) }}">
+{% set bidItems = bid.items|default([]) %}
+<fieldset class="proc-wide"><legend>Itens da cotação</legend><div class="proc-item-bid-grid">{% for item in state.items|default([]) %}{% set bidItem = bidItems[loop.index0]|default({}) %}<section><h3>{{ loop.index }}. {{ item.description }}</h3><p class="text-muted">Código {{ item.code ?: 'não informado' }} · {{ item.quantity }} {{ item.unit }}</p><div class="kflow-form-grid"><label>Preço unitário<input class="form-control" type="number" name="bid_items[{{ loop.index0 }}][unit]" min="0.01" step="0.01" value="{{ bidItem.unit|default(0) / 100 }}" required></label><label>Frete do item<input class="form-control" type="number" name="bid_items[{{ loop.index0 }}][freight]" min="0" step="0.01" value="{{ bidItem.freight|default(0) / 100 }}" required></label><label>Prazo (dias)<input class="form-control" type="number" name="bid_items[{{ loop.index0 }}][lead]" min="1" step="1" value="{{ bidItem.lead|default('') }}" required></label></div></section>{% else %}<p class="alert alert-warning">Os itens da cotação não estão disponíveis. Solicite uma nova abertura ao comprador.</p>{% endfor %}</div></fieldset>
+<label>Condição de pagamento<input class="form-control" name="payment" maxlength="2000" value="{{ bid.payment|default('') }}" required></label>
+<label>Validade da proposta<input class="form-control" type="date" name="valid_until" value="{{ bid.valid_until|default('') }}" required></label>
+<label class="proc-wide">Observações<textarea class="form-control" name="notes" maxlength="2000">{{ bid.notes|default('') }}</textarea></label>
+<label class="proc-wide">Proposta em PDF, JPG ou PNG<input class="form-control" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png"></label>
+<div class="proc-wide"><button class="btn btn-primary"><i class="bi bi-send"></i> Enviar proposta lacrada</button></div>
+</form></section></main>
+{% endblock %}

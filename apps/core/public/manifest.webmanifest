@@ -1,20 +1,39 @@
 {
   "name": "United Ati",
   "short_name": "United Ati",
-  "start_url": "/login",
+  "id": "/kflow",
+  "start_url": "/kflow",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f3f5f2",
-  "theme_color": "#163f55",
+  "lang": "pt-BR",
+  "description": "United Ati · Cadastros, suprimentos, aprovações e finanças.",
+  "theme_color": "#004a7c",
+  "background_color": "#f2f6f8",
   "icons": [
     {
-      "src": "/images/united-icon-192.png",
+      "src": "/images/kflow-app-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/images/united-icon-512.png",
+      "src": "/images/kflow-app-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/kflow-mask-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "/manifest.webmanifest"
+    }
+  ],
+  "prefer_related_applications": false
 }

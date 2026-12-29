@@ -1,0 +1,28 @@
+<details class="kflow-surface mb-3"><summary>Campos de {{ selectedFormLabel }}</summary>
+<div class="kflow-form-grid mt-3">
+{% for key, field in allFormFields %}
+<label class="form-label">{{ field.label }}
+<select class="form-select" data-url="{{ path('kflow_erp_fields_visibility',{erp:erp,field:key}) }}" data-token="{{ csrf_token('field-visibility-'~erp~'-'~method~'-'~selectedForm~'-'~key) }}" data-method="{{ method }}" data-form="{{ selectedForm }}">
+<option value="optional" {{ key not in hiddenFields and not field.required|default(false) ? 'selected' }}>Visível · opcional</option>
+<option value="required" {{ key not in hiddenFields and field.required|default(false) ? 'selected' }}>Visível · obrigatório</option>
+<option value="hidden" {{ key in hiddenFields ? 'selected' }}>Oculto</option>
+</select></label>
+{% endfor %}
+</div><p role="status"></p></details>
+<script>
+document.currentScript.previousElementSibling.addEventListener('change', async event => {
+    const input = event.target;
+    const status = input.closest('details').querySelector('[role=status]');
+    input.disabled = true;
+    try {
+        const body = new URLSearchParams({_token:input.dataset.token, method:input.dataset.method, form:input.dataset.form, visible:input.value==='hidden'?'0':'1', required:input.value==='required'?'1':'0'});
+        const response = await fetch(input.dataset.url, {method:'POST',body});
+        if (!response.ok || !(await response.json()).ok) throw new Error();
+        for (const option of input.options) option.defaultSelected = option.selected;
+        status.textContent = 'Regra salva.';
+    } catch {
+        input.selectedIndex = [...input.options].findIndex(option => option.defaultSelected);
+        status.textContent = 'Não foi possível salvar a regra.';
+    } finally { input.disabled = false; }
+});
+</script>

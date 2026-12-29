@@ -1,0 +1,103 @@
+{% extends 'base.html.twig' %}
+{% block title %}Regularização da NF · United Ati{% endblock %}{% block page_title %}Regularização da NF{% endblock %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">Suprimentos · {{ c.company.name }}</span><h1>Regularização da NF</h1><a class="btn btn-outline-primary" href="{{ path('kflow_dashboard') }}">← Painel de gestão</a><p>Confira a mercadoria e os dados fiscais antes da aprovação.</p></div><a class="btn btn-outline-primary" href="{{ path('kflow_procurement',{view:'receipts'}) }}">Recebimentos de cotações</a></section>
+<nav class="kf-tabs mb-3"><a href="#importar">1 · Importação</a><a href="#entrada">Notas do Senior</a><a href="#painel">2 · Conferência e OC</a>{% if kflow_can('orders') %}<a href="{{ path('kflow_order_board') }}">Painel de ordens</a>{% endif %}</nav>
+<details class="kflow-surface mb-3" id="importar"><summary class="fw-bold">＋ Importar do eDocs pela chave</summary>
+<form method="post" class="kf-filters mt-3"><input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="action" value="edocs">
+<label>Chave da NF-e recebida<input name="key" required class="form-control" inputmode="numeric" maxlength="60" placeholder="44 dígitos"></label><button class="btn btn-primary">Buscar XML e registrar</button></form>
+<p class="small mt-2">Requer o serviço Download publicado para a filial. Não gera manifestação.</p></details>
+<details class="kflow-surface mb-3" {{ not rows?'open' }}><summary class="fw-bold">＋ Importar XML autorizado</summary><p class="small mt-2">PDFs de até 5 MB cada. Use menos de 8 MB somando o XML e todos os PDFs.</p>
+<form method="post" enctype="multipart/form-data" class="kflow-form-grid mt-3">
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="action" value="upload">
+<label class="kf-file">XML da NF-e · até 2 MB<input type="file" required name="xml" accept=".xml" class="form-control"></label>
+{% for k,caption in {danfe:'DANFE',oc:'Ordem de compra',req:'Requisição'} %}<label class="kf-file">{{ caption }} · PDF<input type="file" name="{{ k }}" accept=".pdf" class="form-control"></label>{% endfor %}
+{% for k,caption in {order:'Ordem',request:'Solicitação',requisition:'Requisição'} %}<label>{{ caption }} · nº interno United Ati<input type="number" name="{{ k }}" min="1" class="form-control"></label>{% endfor %}
+<button class="btn btn-primary">Registrar para conferência</button></form></details>
+<details class="kflow-surface mb-3"><summary class="fw-bold">＋ Somente PDF · Preencher dados do DANFE</summary>
+<p class="mt-2">Confira o CNPJ de destino e o ambiente da filial. Digite os dados do PDF. Número, série e CNPJ do emitente vêm da chave. O PDF não substitui o XML autorizado para lançamento.</p>
+<form method="post" enctype="multipart/form-data" data-manual>
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="action" value="pdf-only">
+<div class="row g-3">
+<label class="col-12 col-md-6">DANFE · PDF de até 5 MB<input type="file" class="form-control" accept=".pdf" name="danfe" required></label>
+<label class="col-12 col-md-6">Chave de acesso<input name="manual[key]" class="form-control" inputmode="numeric" required></label>
+{% for k,title in {recipient:'CNPJ do destinatário',supplier:'Fornecedor',issued:'Emissão',total:'Total da nota (R$)',order:'OC no ERP, se houver'} %}<label class="col-12 col-md-4">{{ title }}<input class="form-control" type="{{ k=='issued'?'date':'text' }}" name="manual[{{ k }}]" {{ k!='order'?'required' }}></label>{% endfor %}</div>
+<h3 class="h6 mt-3">Itens da nota</h3><div data-lines><div class="row g-2 mb-2 align-items-end">
+{% for k,title in {cProd:'Código no PDF',xProd:'Descrição',uCom:'Unidade',qCom:'Quantidade',vUnCom:'Preço unitário'} %}<label class="col-6 col-md-2">{{ title }}<input class="form-control" name="manual[lines][0][{{ k }}]" required></label>{% endfor %}
+<div class="col-auto"><button type="button" class="btn btn-outline-danger" data-remove>Remover</button></div></div></div>
+<button class="btn btn-outline-primary" type="button" data-add>＋ Item</button>
+<button class="btn btn-primary">Registrar para conferência</button></form></details>
+<script defer src="/invoice-manual719.js"></script>
+<section id="entrada" class="kflow-surface mb-3" data-inbox="{{ path('kflow_electronic_inbox',{unit:c.id}) }}">
+<h2>Recebimento eletrônico · {{ c.company.name }} · Filial {{ c.company.branchCode }}</h2>
+<p class="small">Notas recebidas no Senior (F000INE), incluindo importações do eDocs. A origem individual só é confirmada quando há registro identificado no portal.</p>
+<form class="kf-filters" data-inbox-search><label>CNPJ, nota, chave ou OC<input name="q" class="form-control" maxlength="80"></label><label>Emissão<input type="date" name="issued" class="form-control"></label><button class="btn btn-primary">Pesquisar</button><button type="button" class="btn btn-outline-primary" data-refresh>Atualizar</button></form>
+<p class="mt-3" role="status" data-result>Consultando o Senior…</p>
+<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Nota / série</th><th>Emissão</th><th>Fornecedor</th><th>Valor</th><th>OC</th><th>Situação ERP</th><th>Chave de acesso</th><th>Portal</th></tr></thead><tbody></tbody></table></div>
+<nav aria-label="Notas do recebimento eletrônico" class="d-flex gap-2 flex-wrap" data-pages></nav>
+</section>
+<section id="painel" class="kflow-surface"><h2>Regularizações no United Ati · {{ total }}</h2>
+<p class="text-muted">Confira os documentos registrados na plataforma e seus anexos. O aceite do XML ainda exige confirmação da entrada fiscal.</p>
+<form class="kf-filters" method="get"><label>Nota, chave, CNPJ, fornecedor ou OC<input class="form-control" name="q" value="{{ q }}"></label><label>Emissão<input type="date" name="issued" value="{{ app.request.query.get('issued') }}" class="form-control"></label><label>Etapa<select name="state" class="form-select"><option value="">Todas</option>{% for key,label in states %}<option value="{{ key }}" {{ key==state?'selected' }}>{{ label }}</option>{% endfor %}</select></label><button class="btn btn-primary">Consultar</button><a href="{{ path('kflow_incoming') }}">Limpar</a></form>
+{% for row in rows %}{% set d=row.d %}
+<details class="kf-group" {{ id==row.id?'open' }}>
+<summary><strong>NF {{ d.number }} / {{ d.series }}</strong><span>{{ c.company.name }} · {{ c.company.branchCode }}</span><span>{{ d.tax_id }} · {{ d.supplier }}</span><span>{{ d.issued|date('d/m/Y') }}</span><span>{{ d.source }}</span><span>{{ d.order|default(0) ? 'OC interna #'~d.order~(row.confirmedOrder ? ' · ERP '~row.confirmedOrder : '') : (d.checked_orders|default(d.orders) ? 'OC '~d.checked_orders|default(d.orders)|join(', '):'Sem OC indicada') }}</span><b>R$ {{ d.total|number_format(2,',','.') }}</b><span class="kf-state {{ row.state }}">{{ states[row.state] }}</span>{% if row.state=='physical' and d.order_errors|default([]) %}<strong class="badge bg-danger">Revisar divergências</strong>{% endif %}</summary>
+<div class="p-3">
+{% if kflow_simple() %}
+<ol class="kf-stages" aria-label="Andamento da nota">
+{% for state,caption in {physical:'Recebimento físico',fiscal:'Conferência fiscal',pending:'Aprovação',confirmed:'Entrada no ERP'} %}
+<li {% if row.state==state %}aria-current="step"{% endif %}>{{ caption }}</li>
+{% endfor %}
+</ol>
+{% endif %}<p>Chave {{ row.access_key }} · CNPJ {{ d.tax_id }} · Incluída por {{ row.username }}</p>
+<nav class="kf-tabs">{% if not d.pdf_only|default(false) and (not d.electronic|default(false) or d.has_xml|default(false)) %}<a href="{{ path('kflow_incoming_file',{id:row.id,file:'xml'}) }}">Baixar XML</a>{% elseif d.pdf_only|default(false) %}<strong>DANFE sem XML</strong>{% else %}<strong>Recebida na F000INE · Sem reenvio de XML</strong>{% endif %}
+{% for key in d.files %}{% set label={danfe:'NF-e',oc:'OC',req:'Requisição'}[key] %}<a target="_blank" rel="noopener" href="{{ path('kflow_incoming_file',{id:row.id,file:key}) }}">Ver {{ label }}</a><a href="{{ path('kflow_incoming_file',{id:row.id,file:key,download:1}) }}">PDF {{ label }} ↓</a>{% endfor %}
+{% for k,caption in {order:'Ordem',request:'Solicitação',requisition:'Requisição'} %}{% if d[k]|default(0) %}<a href="{{ path('kflow_document',{id:d[k]}) }}">{{ caption }} #{{ d[k] }}</a>{% endif %}{% endfor %}</nav>
+{% if d.files|default([]) or d.has_xml|default(false) or (not d.electronic|default(false) and not d.pdf_only|default(false)) %}<p class="small text-muted">Arquivos no United Ati · Anexação na OC do Senior ainda não confirmada.</p>{% endif %}
+{% if row.createOrder and kflow_can('orders') %}
+<div class="alert alert-info"><b>Existe uma ordem para esta nota?</b> Consulte as ordens abertas abaixo. Se não houver, revise os itens e encaminhe uma nova ordem para aprovação.
+<a class="btn btn-primary mt-2" href="{{ path('kflow_documents',{kind:'purchase-orders',invoice:row.id}) }}">Gerar OC para aprovação</a></div>
+{% elseif d.order|default(0) and row.state=='physical' %}
+<p class="alert alert-info">OC interna #{{ d.order }} · {{ row.confirmedOrder ? 'OC no ERP '~row.confirmedOrder~' · Confira os itens abaixo.' : 'Aguardando aprovação e confirmação no ERP. Abra a ordem para acompanhar.' }}</p>{% endif %}
+{% if row.state=='physical' and row.actor_id==app.user.id %}
+{% if d.source=='eDocs' and 'danfe' not in d.files %}<form method="post"><input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="action" value="download"><button class="btn btn-outline-primary" name="op" value="BaixarPdf">Obter PDF do eDocs</button></form>{% endif %}
+{% if d.electronic|default(false) and d.model|default('')=='55' %}
+<form method="post" class="d-flex gap-2 flex-wrap my-2">
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="action" value="download">
+{% if not d.has_xml|default(false) %}<button class="btn btn-outline-primary" name="op" value="BaixarXmlv2">Obter XML do eDocs</button><button class="btn btn-outline-secondary" name="op" value="BaixarXmlManifestacao">XML da manifestação</button>{% endif %}
+{% if 'danfe' not in d.files %}<button class="btn btn-outline-primary" name="op" value="BaixarPdf">Obter PDF do eDocs</button>{% endif %}</form>
+{% endif %}
+{% if d.pdf_only|default(false) or (d.electronic|default(false) and not d.has_xml|default(false)) %}
+<form method="post" class="kf-filters my-2" enctype="multipart/form-data">
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="id" value="{{ row.id }}">
+<label>XML autorizado da mesma nota<input type="file" name="xml" required accept=".xml" class="form-control"></label>
+<button name="action" value="complete-xml" class="btn btn-outline-primary">Complementar com XML</button></form>{% endif %}
+{% endif %}
+{% if (d.electronic|default(false) or d.source=='eDocs') and row.state=='physical' and row.actor_id==app.user.id and 'danfe' not in d.files %}
+<form method="post" enctype="multipart/form-data" class="kf-filters"><input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="id" value="{{ row.id }}"><label>PDF da nota · até 5 MB<input class="form-control" type="file" name="danfe" accept=".pdf" required></label><button class="btn btn-outline-primary" name="action" value="attach">Anexar PDF</button></form>
+{% endif %}
+{% if row.state=='physical' and row.actor_id==app.user.id and kflow_can('orders') %}
+<form method="post" class="my-3">
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="id" value="{{ row.id }}">
+<button type="button" class="btn btn-outline-primary" data-oc-url="{{ path('kflow_invoice_orders',{id:row.id}) }}">Selecionar ordens abertas do fornecedor</button>
+<div data-oc-results class="my-2 overflow-auto" style="max-height:15rem" aria-live="polite"></div>
+<label>Ordens no ERP · separe por vírgula<input class="form-control" name="numbers" required maxlength="240" value="{{ row.confirmedOrder ?: d.checked_orders|default(d.orders)|join(', ') }}"></label>
+{% if d.choices|default([]) %}<div class="row g-2 my-2">{% for item in d.items %}<label class="col-md-6">{{ loop.index }} · {{ item.xProd }}<select class="form-select" name="map[{{ loop.index0 }}]"><option value="">Conferir pelo código {{ item.cProd }}</option>{% for id,choice in d.choices %}{% if not item.type|default('') or item.type==choice.type %}<option value="{{ id }}" {{ item.mapped|default('')==id?'selected' }}>{{ choice.label }}</option>{% endif %}{% endfor %}</select></label>{% endfor %}</div>{% endif %}
+<button name="action" value="link-orders"  class="btn btn-outline-primary">Conferir ordens</button>
+<a class="btn btn-link" target="_blank" rel="noopener" href="{{ path('kflow_order_board',{codFor:d.tax_id}) }}">Ver ordens do fornecedor</a>
+</form>{% endif %}
+{% if d.order_errors|default([]) %}{% include 'kflow/supply/_invoice_warnings.html.twig' with {note:d,orders:d.checked_orders|default([])|join(', '),warnings:row.warnings,messages:d.order_errors,action:'Conferir ordens'} only %}
+{% elseif d.checked_orders|default([]) %}<p class="alert alert-success">Itens conferidos · OC {{ d.checked_orders|join(', ') }}</p>{% endif %}
+<form method="post"><input type="hidden" name="id"  value="{{ row.id }}"><input type="hidden" name="_token" value="{{ csrf_token(token) }}">
+<div class="table-responsive"><table class="table"><thead><tr><th>Cód. fornecedor</th><th>Descrição</th><th>OC</th><th>NCM / CFOP</th><th>Qtd. NF</th><th>Valor</th><th>Centro de custo</th><th>Recebido</th></tr></thead><tbody>{% for i in d.items %}<tr><td>{{ i.cProd }}{% if i.mapped|default(null) and d.choices[i.mapped] is defined %}<small class="d-block">{{ d.choices[i.mapped].label }}</small>{% endif %}</td><td>{{ i.xProd }}</td><td>{{ i.xPed }}</td><td>{{ i.NCM }} / {{ i.CFOP }}</td><td>{{ i.qCom }} {{ i.uCom }}</td><td>{{ i.vProd }}</td><td>{% if row.state=='physical' and options %}<select name="department[{{ loop.index0 }}]" class="form-select" required aria-label="Centro do item {{ loop.index }}"><option value="">Selecione</option>{% for option in options %}<option value="{{ option.id }}-{{ option.revision }}" {{ i.center|default('')==option.cost_center?'selected' }}>{{ option.cost_center }} - {{ option.name }}</option>{% endfor %}</select>{% else %}{{ i.center|default('—') }}{% endif %}</td><td>{% if row.state=='physical' %}<input aria-label="Quantidade do item {{ loop.index }}" class="form-control" type="number" name="qty[]" min="0" step=".0001" required>{% else %}{{ d.counted[loop.index0]|default('—') }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="kf-filters">
+{% if row.state=='physical' %}<button class="btn btn-primary" name="action" value="physical" {{ not d.checked_orders|default([]) or d.order_errors|default([]) ? "disabled" }}>Concluir conferência física</button>
+{% elseif row.state=='rejected' and row.actor_id==app.user.id %}<button class="btn btn-outline-primary" name="action" value="reopen">Corrigir e conferir novamente</button>
+{% elseif row.state=='fiscal' %}<label><input style="width:auto" type="checkbox" name="checked" required value="1"> Conferi fornecedor, OC, valores, tributos e saldo</label><label>Parecer fiscal<input name="reason" class="form-control" required maxlength="500"></label><button name="action" value="fiscal" class="btn btn-primary">Encaminhar para aprovação</button>
+{% elseif row.state=='pending' and row.can %}<input type="hidden" name="step" value="{{ d.plan.token|default('') }}"><label>Motivo da decisão<input name="reason" class="form-control" maxlength="500"></label><button name="action" value="approve" class="btn btn-primary">Aprovar nível {{ d.plan.index|default(0)+1 }}</button><button name="action" value="reject" class="btn btn-outline-danger">Recusar</button>
+{% elseif row.state=='approved' and d.pdf_only|default(false) %}<p class="alert alert-warning">Apenas DANFE. Confira a entrada no Senior. Não há XML autorizado para enviar.</p>{% elseif row.state=='approved' and d.electronic|default(false) %}<p class='alert alert-success'>Aprovada no portal. Confira a entrada no ERP pela chave, sem reenviar a nota.</p>{% elseif row.state=='approved' %}<label><input style="width:auto" name="confirmed" type="checkbox" value="1" required> Conferi que a NF não existe no ERP</label><button name="action" value="send" class="btn btn-primary">Enviar XML ao Senior</button>{% endif %}</div></form>
+{% if row.state!='sending' %}<form class="my-3" method="post"><input type="hidden" name="id" value="{{ row.id }}"><input type="hidden" name="_token" value="{{ csrf_token(token) }}"><button name="action" value="lookup" class="btn btn-outline-primary">Conferir NF no ERP</button> {% if d.erp is defined %}<strong class="kf-erp">ERP {{ d.erp.number }} · {{ d.erp.label }}</strong> · {{ d.erp.at|date('d/m/Y H:i','America/Sao_Paulo') }}{% endif %}</form>{% endif %}
+<h3 class="h6">Histórico do recebimento</h3>
+{% for e in row.trail %}<p>{{ e.at|date('d/m/Y H:i','America/Sao_Paulo') }} · {{ e.actor }} · {{ {edocs:'Importação do eDocs',download:'Arquivo do eDocs','complete-xml':'XML anexado','origin-order':'OC gerada', 'pdf-only':'Registro por DANFE',reopen:'Correção',attach:'PDF anexado',electronic:'Recebimento eletrônico','link-orders':'Conferência de ordens',lookup:'Consulta no ERP',upload:'Importação',physical:'Conferência física',fiscal:'Conferência fiscal',approve:'Aprovação',reject:'Recusa',send:'Envio',received:'Recebido',review:'Conferir retorno'}[e.action]|default(e.action) }} {{ e.note }}</p>{% endfor %}
+</div></details>{% else %}<p>Não há notas para os filtros selecionados.</p>{% endfor %}
+{{ include('components/_numbered_pages.html.twig', {current:page,last:(total/10)|round(0,'ceil'),target:'kflow_incoming',params:{q:q,state:state,issued:app.request.query.get('issued')},label:'Notas fiscais',hint:'',known:true},with_context:false) }}</section><script defer src="/invoice-picker.js?v=716"></script>{% endblock %}

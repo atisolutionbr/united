@@ -1,0 +1,35 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Derivação{% endblock %}
+{% block page_title %}Vínculo de Derivação{% endblock %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">Produtos · {{ connection.erpName }}</span><h1>Derivação</h1><p>Relacione cada variação ao seu produto. Este vínculo é usado em Produtos, Solicitações, Requisições e Ordens de compra.</p></div><a class="btn btn-outline-primary" href="{{ path('kflow_products') }}">Voltar a Produtos</a></section>
+{% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
+<section class="kflow-surface">
+<form method="get" class="d-flex gap-3 mb-3"><label>Origem<select name="method" class="form-select">{% for key,label in {database:'Banco de dados',webservice:'WebService',api:'API'} %}<option value="{{ key }}" {{ key == method ? 'selected' }}>{{ label }}</option>{% endfor %}</select></label><button class="btn btn-outline-primary" type="submit">Selecionar origem</button></form>
+<form method="post">
+<input type="hidden" name="_token" value="{{ csrf_token('derivations-'~connection.id) }}">
+<label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="enabled" value="1" data-derivation-toggle {{ config.enabled|default(false) ? 'checked' }}> <strong>Derivação</strong> — habilitar variações dos produtos</label>
+<section data-derivation-config {{ not config.enabled|default(false) ? 'hidden' }}>
+<nav class="nav nav-tabs mb-3"><span class="nav-link active">Derivação</span></nav>
+<div class="row g-3">
+{% if method == 'database' %}<label class="col-md-6">Tabela de derivações<input class="form-control" name="config[table]" value="{{ config.table|default('') }}"></label>
+{% else %}
+{% if method == 'webservice' %}<label class="col-md-6">WebService<select class="form-select" name="config[service_id]"><option value="">Selecione</option>{% for service in services %}{% if service.active|default(true) %}<option value="{{ service.id }}" {{ config.service_id|default('') == service.id ? 'selected' }}>{{ service.name|default(service.endpoint) }}</option>{% endif %}{% endfor %}</select></label>{% endif %}
+<label class="col-md-6">{{ method == 'api' ? 'Rota da consulta (GET)' : 'Operação SOAP' }}<input class="form-control" name="config[operation]" value="{{ config.operation|default('') }}"></label>
+<label class="col-md-12">Caminho da coleção<input class="form-control" name="config[items_path]" value="{{ config.items_path|default('') }}"><small>Para coleções dentro de produtos: result.produto[].derivacao</small></label>
+<label class="col-md-12">Parâmetros adicionais (JSON)<textarea class="form-control" name="config[parameters]" rows="4">{{ config.parameters|default('{}') }}</textarea></label>
+{% if method == 'webservice' %}
+<input type="hidden" name="config[soap_style]" value="{{ config.soap_style|default('named') }}">
+{% for field,label in {soap_user_path:'Caminho do usuário',soap_password_path:'Caminho da senha',soap_encryption_path:'Caminho da criptografia'} %}<label class="col-md-4">{{ label }}<input class="form-control" name="config[{{ field }}]" value="{{ attribute(config,field)|default({soap_user_path:'user',soap_password_path:'password',soap_encryption_path:'encryption'}[field]) }}"></label>{% endfor %}
+{% endif %}{% endif %}
+<label class="col-md-6">Código da derivação (codDer)<input class="form-control" name="config[value]" value="{{ config.value|default('') }}"></label><label class="col-md-6">Descrição (desDer)<input class="form-control" name="config[label]" value="{{ config.label|default('') }}"></label>
+{% for field,label in {codBar:'Código de barras',codBa2:'Código de barras adicional',codRef:'Referência',average_price:'Preço médio orientativo (editável no item)'} %}<label class="col-md-4">{{ label }} ({{ field }})<input class="form-control" name="config[fields][{{ field }}]" value="{{ config.fields[field]|default('') }}" placeholder="Coluna ou propriedade de origem"></label>{% endfor %}
+</div>
+<h2 class="h5 mt-4">Chaves entre produto e derivação</h2><p>Informe os campos que identificam o produto. A empresa é sempre obtida da conexão ativa.</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>Campo do produto</th>{% if method != 'database' %}<th>Parâmetro de consulta</th>{% endif %}<th>Campo correspondente no retorno/tabela</th></tr></thead><tbody>
+{% for index in 0..5 %}{% set key=config.keys[index]|default({}) %}<tr><td><select class="form-select" name="config[keys][{{ index }}][field]"><option value="">Não utilizar</option>{% for field,label in {company:'Empresa',product_code:'Código do produto',family:'Família',origin_code:'Origem',unit:'Unidade'} %}<option value="{{ field }}" {{ key.field|default('') == field ? 'selected' }}>{{ label }}</option>{% endfor %}</select></td>{% if method != 'database' %}<td><input class="form-control" name="config[keys][{{ index }}][parameter]" value="{{ key.parameter|default('') }}"></td>{% endif %}<td><input class="form-control" name="config[keys][{{ index }}][column]" value="{{ key.column|default('') }}"></td></tr>{% endfor %}
+</tbody></table></div>
+</section><button class="btn btn-primary" type="submit">Salvar vínculo de derivação</button>
+</form></section>
+<section class="kflow-surface mt-3"><h2>Consultar derivações do produto</h2>{% include 'kflow/_derivation_probe.html.twig' %}</section>
+{% endblock %}

@@ -1,0 +1,164 @@
+<h1 id="manual-das-telas-e-operacao">4. Manual das telas e operação</h1>
+<h2 id="sequencia-recomendada-de-implantacao">4.1 Sequência recomendada de implantação</h2>
+<ol>
+<li>Entrar com uma conta administrativa.</li>
+<li>Cadastrar as empresas e conferir o CNPJ de cada uma.</li>
+<li>Cadastrar usuários da plataforma e seus acessos por empresa/menu.</li>
+<li>Selecionar a empresa e configurar o ERP em homologação.</li>
+<li>Testar o acesso, criar formulários e mapear campos.</li>
+<li>Validar cadastros com registros conhecidos.</li>
+<li>Configurar listas e contratos de processos, se forem utilizados.</li>
+<li>Homologar gravações e decisões com registros autorizados.</li>
+<li>Somente depois utilizar os endpoints e credenciais de produção.</li>
+</ol>
+<h2 id="login-e-navegacao">4.2 Login e navegação</h2>
+<p><strong>Tela:</strong> <code>/login</code>. Informar usuário e senha da plataforma. O botão de visualização da senha afeta apenas sua exibição no campo. “Manter conectado” utiliza o mecanismo de lembrança de sessão configurado. Depois do login, a aplicação direciona para <code>/kflow</code> no mesmo domínio.</p>
+<p>No topo, conferir empresa e ERP antes de qualquer operação. Com um único ERP ativo, ele é assumido automaticamente; com mais de um, selecionar o desejado. O seletor não conecta o ERP por si só. Sair encerra a sessão pelo fluxo de logout; não desativa integrações.</p>
+<p>O menu lateral recolhido mantém o contexto visual e depende de preferência do navegador. Em telas pequenas, utilizar o botão de menu. Ausência de item pode ser permissão insuficiente, não necessariamente falha de carregamento.</p>
+<h2 id="visao-geral">4.3 Visão Geral</h2>
+<p><strong>Rota:</strong> <code>/kflow</code>. Apresenta ERP/contexto, indicadores de cadastros e entradas de configuração. Os indicadores podem vir de cache ou estar pendentes de atualização. Não interpretar valor inicial sem consulta concluída como confirmação de base vazia.</p>
+<p><strong>Atualizar indicadores</strong> solicita dados da origem. <strong>Conectar ERP</strong> abre a configuração. <strong>Personalizar</strong> permite reorganizar/ocultar cartões suportados e salvar a preferência no navegador.</p>
+<p>Os dados devem aparecer sem a sequência Personalizar/Cancelar. Se isso for necessário, registrar o erro: versão dos assets, preferência de layout e renderização precisam ser investigadas. No código atual, Cancelar limpa a preferência do escopo e volta a mostrar cartões; não é um histórico de desfazer completo.</p>
+<h2 id="produtos">4.4 Produtos</h2>
+<p><strong>Rota:</strong> <code>/kflow/products</code>. Consulta produtos do ERP e formulário efetivos, com lista paginada e informações do registro selecionado. Campos dependem do de/para: empresa, código, descrição, unidade, família, origem e campos fiscais.</p>
+<ol>
+<li>Conferir empresa e ERP no topo.</li>
+<li>Abrir a página e selecionar um registro da lista.</li>
+<li>Conferir código e empresa, não apenas descrição.</li>
+<li>Usar paginação para navegar; não confundir a página exibida com toda a base.</li>
+<li>Para ajuste, utilizar <strong>Enviar ajustes ao ERP</strong> e revisar os campos escolhidos.</li>
+</ol>
+<p>Estados: <strong>Conexão ERP pendente</strong> exige endpoint/vínculo; <strong>Nenhum produto encontrado</strong> corresponde a consulta configurada sem resultados; mensagem de erro indica consulta não concluída. Não refazer o cadastro da conexão antes de inspecionar os dados salvos.</p>
+<h2 id="clientes-fornecedores-e-transportadoras">4.5 Clientes, fornecedores e transportadoras</h2>
+<p><strong>Rotas:</strong> <code>/kflow/clients</code>, <code>/kflow/suppliers</code> e <code>/kflow/carriers</code>. O identificador interno de formulário de clientes é <code>customers</code>.</p>
+<p>Essas telas usam o mesmo princípio de lista + detalhes, com identificação, documento, contatos e endereço conforme campos disponíveis. Cada cadastro requer seu próprio formulário/tabela ou contrato remoto; configurar Produtos não configura automaticamente os demais.</p>
+<p>Na comparação cadastral, selecionar um registro com CNPJ válido e solicitar a consulta. Conferir razão social, endereço e inscrições estaduais retornadas. Ausência de dado no provedor não significa automaticamente que o ERP está errado. CPF não tem consulta pública implementada nesse recurso.</p>
+<p>Diferenças são para revisão. A alteração externa exige contrato de escrita e confirmação explícita. Verificar permissões e selecionar somente os campos que devem mudar.</p>
+<h2 id="sanitizacao-de-produtos">4.6 Sanitização de produtos</h2>
+<p><strong>Rota:</strong> <code>/kflow/products/quality</code>. Analisa uma amostra limitada a 500 produtos, procurando diferenças de capitalização/espaçamento, indícios de duplicidade por descrição/unidade e formatos fiscais inconsistentes.</p>
+<ol>
+<li>Conferir a origem e os campos mapeados.</li>
+<li>Executar a análise e ler os avisos de amostragem.</li>
+<li>Revisar a sugestão individualmente.</li>
+<li>Confirmar a padronização somente quando autorizada.</li>
+</ol>
+<p>A normalização de descrição usa empresa, código e descrição anterior para evitar atualizar registro alterado ou chave não única. Não mescla nem exclui duplicidades automaticamente. Regras de formato não constituem validação tributária completa.</p>
+<h2 id="empresas">4.7 Empresas</h2>
+<p><strong>Menu:</strong> Configurações United Ati → Empresas. <strong>Rota:</strong> <code>/kflow/companies</code>. Acesso administrativo.</p>
+<p>Informar CNPJ e consultar dados cadastrais. Conferir nome/razão social, nome fantasia e grupo/holding antes de salvar. Endereço e contatos consultados não são todos propriedades persistidas da entidade Company; não tratá-la como cadastro fiscal completo do ERP.</p>
+<p>O grupo é uma classificação textual. O acesso do responsável a várias empresas é concedido pelo cadastro de usuários, não pela simples igualdade do nome da holding. Evitar duplicidade de CNPJ e conferir empresas existentes antes de criar outra.</p>
+<h2 id="usuarios-da-plataforma">4.8 Usuários da plataforma</h2>
+<p><strong>Menu:</strong> Configurações United Ati → Usuários. <strong>Rota:</strong> <code>/kflow/users</code>. Acesso administrativo.</p>
+<p>Preencher usuário, nome, e-mail e senha inicial. Na área de empresas permitidas, pesquisar, marcar uma empresa, pesquisar outra e manter as seleções desejadas. Definir os menus e salvar. As mesmas permissões selecionadas são aplicadas aos vínculos de empresas marcados por esse fluxo; não presumir matriz diferente por empresa no mesmo envio.</p>
+<p>Não cadastrar senha de banco nesse formulário. Não utilizar a edição de usuários comuns para alterar o administrador: há risco de reatribuição de <code>ROLE_USER</code>, documentado no capítulo de segurança.</p>
+<p>Para pessoas vindas do ERP, usar a etapa <strong>Usuários</strong> da conexão. A origem ERP impede o acesso ao menu de configuração de conexão pelo serviço central de permissões.</p>
+<h2 id="conectar-erp">4.9 Conectar ERP</h2>
+<p><strong>Menu:</strong> Configurações de Conexão → Conectar ERP. <strong>Rota:</strong> <code>/kflow/erp</code>.</p>
+<p>Os cartões identificam os ERPs do catálogo. O controle ativo/inativo determina disponibilidade da conexão para seleção. Desativar não deve ser usado como exclusão de credenciais ou tabelas. Configurar um segundo ERP não deve apagar o primeiro.</p>
+<p><strong>Banco de dados:</strong> preencher conexão → testar → salvar → escolher/criar formulário → selecionar tabela → mapear campos → autorizar usuários quando necessário.</p>
+<p><strong>API:</strong> preencher endpoint/autenticação → salvar → selecionar formulário → configurar operação de leitura, coleção, total e paginação → mapear campos → conferir a consulta.</p>
+<p><strong>WebService:</strong> preencher conexão e ambiente → testar → cadastrar o WS específico → testar seu endpoint → vincular ao formulário → configurar operação e retorno → mapear campos.</p>
+<p>Criar formulário é diferente de salvar vínculo. O formulário recém-criado ainda precisa de uma origem e campos. Excluir formulário remove seu vínculo local; não exclui tabela ou registros do ERP.</p>
+<p>Não usar “Teste com sucesso” como prova de que todas as operações estão corretas. Consultar tabelas, autenticar, ler um formulário e enviar uma operação têm exigências diferentes.</p>
+<h2 id="campos-adicionais-e-formularios-extras">4.10 Campos adicionais e formulários extras</h2>
+<p>Campos adicionais podem ser cadastrados na integração, mapeados e ocultados/restaurados. Exclusão de campo personalizado pode remover seus vínculos; conferir os processos dependentes antes de confirmar.</p>
+<p>Formulários adicionais usam identificadores estáveis <code>form-...</code> e podem ter visualização própria em <code>/kflow/forms/{form}</code>. A associação ao cadastro principal depende da seleção principal ou de um único candidato compatível. Não reutilizar nome como se fosse chave técnica.</p>
+<h2 id="requisicao-e-solicitacao">4.11 Requisição e solicitação</h2>
+<p><strong>Menus:</strong> Requisição e Solicitação. As rotas de menu <code>/kflow/module/requisicao</code> e <code>/kflow/module/solicitacao</code> levam aos processos. As telas efetivas ficam em <code>/kflow/purchasing/documents/requisitions</code> e <code>/kflow/purchasing/documents/requests</code>.</p>
+<p>Campos comuns: produto, quantidade positiva, solicitante, endereço de entrega, projeto, fase, depósito, reserva de estoque e documento. Solicitação inclui necessidade, especificação, centro de custo, data desejada e conferência de estoque.</p>
+<ol>
+<li>Selecionar os valores nas listas vinculadas, quando houver.</li>
+<li>Preencher os campos obrigatórios e salvar o documento.</li>
+<li>Abrir o documento salvo em <code>/kflow/purchasing/document/{id}</code>.</li>
+<li>Conferir os dados e selecionar o vínculo de envio.</li>
+<li>Enviar uma única vez e conferir recibo/status.</li>
+</ol>
+<p>Salvar cria o documento local; não gera automaticamente uma requisição no ERP. O envio exige vínculo com finalidade de criação e mapeamento de todos os campos obrigatórios.</p>
+<p>Se o status for <strong>sem confirmação</strong>, consultar o ERP antes de tentar novamente. Se ficar em envio após uma interrupção, encaminhar para suporte; não editar diretamente o estado no banco para liberar repetição.</p>
+<h2 id="aprovacoes-e-acompanhamento">4.12 Aprovações e acompanhamento</h2>
+<p><strong>Menu:</strong> Aprovações. <strong>Rota efetiva:</strong> <code>/kflow/purchasing/approvals</code>.</p>
+<p>Categorias existentes no catálogo: Requisições, Solicitações, Ordens de Compra, Cotações, Contrato de Compra, Projetos, Orçamentos/Propostas, NF Entrada, Contas a Pagar, Contas a Receber, Análise de Crédito e Pedido de Venda.</p>
+<p>Cada categoria precisa de origem configurada com finalidade <code>approval</code>, chave completa, coluna/caminho de status e valores de pendente/aprovado/reprovado. Sem vínculo, não há descoberta automática dos objetos do ERP.</p>
+<ol>
+<li>Selecionar categoria e origem.</li>
+<li>Conferir o registro e seus identificadores.</li>
+<li>Aprovar ou reprovar conforme autorização.</li>
+<li>Conferir confirmação do ERP ou aviso de resultado incerto.</li>
+</ol>
+<p>As seleções expiram; se o sistema solicitar atualização, recarregar a lista. Não reaproveitar uma aba antiga para decisões depois de mudar o vínculo.</p>
+<p>O acompanhamento de documento possui etapas locais: necessidade, estoque, aprovação/verificação da solicitação, cotação e suas conferências, ordem de compra, caixa, aprovação, fornecedor, nota e conclusão. Avançar exige referência/comentário; determinadas duplas verificações exigem outra pessoa. Avançar etapa local <strong>não cria OC, NF nem envia e-mail ao fornecedor automaticamente</strong>.</p>
+<h2 id="compras-cotacao-e-portal-do-fornecedor">4.13 Compras, cotação e portal do fornecedor</h2>
+<p>O fluxo operacional começa em <strong>Dashboard de compras</strong> e segue por Requisições, Análise, Cotações/RFQ, Portal Fornecedor, Mapa Comparativo, Ordens de Compra, Recebimento, Faturas/Match e Pagamentos.</p>
+<ol>
+<li>Iniciar compras a partir de uma requisição existente.</li>
+<li>Analisar e aprovar ou rejeitar com parecer.</li>
+<li>Cadastrar fornecedores e selecionar convidados ativos.</li>
+<li>Definir prazo e critério; gerar os convites.</li>
+<li>Compartilhar individualmente o link público de cada fornecedor.</li>
+<li>Acompanhar quem respondeu sem visualizar valores parciais.</li>
+<li>Após todos responderem, fechar a RFQ e comparar propostas.</li>
+<li>Adjudicar uma proposta válida e emitir a ordem local.</li>
+<li>Registrar recebimentos, divergências, anexos e resoluções.</li>
+<li>Registrar faturas; liberar somente quando o match estiver válido.</li>
+<li>Agendar e confirmar pagamento com referência.</li>
+</ol>
+<p>O portal aceita proposta e anexo JPG, PNG ou PDF de até 5 MB. O link expira e não exige login da plataforma. Não compartilhar o mesmo link com fornecedores diferentes. Preços ficam lacrados até todos os convidados responderem.</p>
+<p>O match exige quantidade aceita suficiente, nenhuma ocorrência bloqueante aberta e diferença máxima de 2% entre pedido e faturas. Uma mensagem de bloqueio descreve regra de negócio e não deve ser contornada por edição direta.</p>
+<h2 id="cadastro-e-grupos-de-empresas">4.14 Cadastro e grupos de empresas</h2>
+<p><strong>Menu:</strong> Configurações United Ati → Grupos de empresas. Criar o grupo e marcar as empresas que pertencem a ele. Cada empresa pode integrar somente um grupo. O grupo prepara visão consolidada futura, mas não concede automaticamente acesso a usuários nem troca o contexto atual.</p>
+<h2 id="enviar-ajustes-ao-erp">4.15 Enviar ajustes ao ERP</h2>
+<p><strong>Rotas:</strong> <code>/kflow/erp-write/{form}</code>, configuração e revisão relacionadas.</p>
+<p>O administrador/integrador configura separadamente inserção, atualização e exclusão. O operador escolhe os campos, informa chave completa quando exigida, prepara a revisão e confirma.</p>
+<p>A revisão captura a configuração utilizada. Se o vínculo mudar, preparar nova revisão. Estados confirmados ou sem confirmação não são reenviados automaticamente. Exclusão é uma operação real na origem; não usar para limpar preferências de tela.</p>
+<h2 id="documentacao">4.16 Documentação</h2>
+<p><strong>Menu local:</strong> Configurações United Ati → Documentação. Acesso administrativo. A página oferece capítulos, pesquisa e navegação entre assuntos, mantendo a identidade visual da plataforma.</p>
+<p>O conteúdo é gerado dos arquivos versionados do manual, não de leitura livre do servidor. Não há editor de credenciais nem execução de comandos nessa tela. Detalhes privados de infraestrutura ficam fora do pacote servido.</p>
+<h2 id="sobre-e-diagnostico">4.17 Sobre e diagnóstico</h2>
+<p><strong>Rota:</strong> <code>/kflow/about</code>. Mostra versão/build e contatos configurados na interface. <strong>Copiar informações de diagnóstico</strong> reúne versão, empresa, ERP, usuário, navegador e resolução. Conferir dados pessoais antes de compartilhar.</p>
+<p>A identidade institucional deste manual é Ati Solution. Os contatos exibidos pela tela atual devem ser confirmados pelo responsável: a cópia de código alterou alguns textos/endereço de e-mail e não se deve presumir que uma caixa exista só porque aparece na interface.</p>
+<h2 id="uso-instalado-no-celular">4.18 Uso instalado no celular</h2>
+<p>O projeto contém manifest e service worker para instalação como PWA. A opção de adicionar à tela inicial depende do navegador, do sistema e dos critérios de instalação. Utilizar HTTPS na publicação.</p>
+<p>O cache guarda recursos estáticos e não intercepta a navegação para simular operação offline. Consultas, login e envio ao ERP dependem de conexão. Não existe garantia de fila de operações offline nem sincronização posterior. A resolução real dos ícones deve ser validada antes de certificar instalação em iOS/Android.</p>
+<h2 id="guia-rapido-de-mensagens">4.19 Guia rápido de mensagens</h2>
+<table>
+<thead>
+<tr>
+<th>Sintoma</th>
+<th>Ação inicial segura</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Menu não aparece</td>
+<td>Conferir usuário, empresa e permissões</td>
+</tr>
+<tr>
+<td>Conexão pendente</td>
+<td>Conferir endpoint e formulário; não apagar o perfil</td>
+</tr>
+<tr>
+<td>Lista vazia sem erro</td>
+<td>Conferir filtros, empresa, página, tabela e total</td>
+</tr>
+<tr>
+<td>Testa, mas não lista tabelas</td>
+<td>Conferir perfil salvo, credencial preservada, schema e permissão de metadados</td>
+</tr>
+<tr>
+<td>Cartões somem</td>
+<td>Conferir layout e assets; Personalizar não deve ser requisito para carregar dados</td>
+</tr>
+<tr>
+<td>Formulário anterior some</td>
+<td>Conferir catálogo, principal selecionado e histórico de vínculo</td>
+</tr>
+<tr>
+<td>Sem confirmação de envio</td>
+<td>Consultar o ERP antes de repetir</td>
+</tr>
+<tr>
+<td>Erro 500</td>
+<td>Encaminhar horário, URL e diagnóstico ao suporte; não compartilhar código de produção com terceiros</td>
+</tr>
+</tbody>
+</table>

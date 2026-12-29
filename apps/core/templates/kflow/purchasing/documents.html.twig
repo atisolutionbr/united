@@ -1,28 +1,199 @@
 {% extends 'base.html.twig' %}
 {% block title %}United Ati · {{ title }}{% endblock %}
 {% block page_title %}{{ title }}{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="/purchasing-documents.css?v={{ kflow_release().build }}-purchasing-v5">{% endblock %}
+{% block javascripts %}<script defer src="/requester-profile.js?v={{ kflow_release().build }}"></script><script defer src="/observation-quality.js?v={{ kflow_release().build }}"></script><script defer src="/catalog-pager.js?v={{ kflow_release().build }}-1"></script><script defer src="/purchasing-documents.js?v={{ kflow_release().build }}-purchasing-v5"></script>{% endblock %}
 {% block main %}
-<section class="kflow-page-heading"><div><span class="kflow-eyebrow">{{ erp }}</span><h1>{{ title }}</h1><p>Preencha os dados, salve e confira o documento antes de enviá-lo ao ERP.</p></div>{% if kflow_can('connections') %}<a class="btn btn-outline-primary" href="{{ path('united_lookup_settings', {form: kind}) }}">Vínculos de listas</a><a class="btn btn-outline-primary" href="{{ path('united_process_bindings', {process: kind, purpose: 'create'}) }}">Vincular envio ao ERP</a>{% endif %}</section>
-{% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
-<section class="kflow-surface"><h2>Novo documento</h2><form method="post" class="kflow-form-grid">
-<input type="hidden" name="_token" value="{{ csrf_token('document-'~kind) }}"><input type="hidden" name="request_key" value="{{ requestKey }}">
-{% for key, field in fields %}{% if key in lookupFields %}
-<div class="united-lookup" data-lookup data-required="{{ field.required|default(false) ? 'true' : 'false' }}" data-url="{{ path('united_lookup', {form: kind, field: key}) }}">
-<label class="form-label" id="lookup-label-{{ key }}" for="lookup-{{ key }}">{{ field.label }}{{ field.required|default(false) ? ' *' }}</label>
-<button id="lookup-{{ key }}" class="united-lookup-trigger" type="button" data-lookup-list aria-expanded="false" aria-haspopup="listbox" aria-controls="lookup-results-{{ key }}" aria-labelledby="lookup-label-{{ key }} lookup-display-{{ key }}"><span id="lookup-display-{{ key }}" data-lookup-display data-placeholder="Selecione: {{ field.label }}">{{ input[key]|default('') ?: 'Selecione: '~field.label }}</span><i class="bi bi-chevron-expand" aria-hidden="true"></i></button>
-<input type="hidden" data-lookup-value name="data[{{ key }}]" value="{{ input[key]|default('') }}"><input type="hidden" data-lookup-token name="lookup_tokens[{{ key }}]" value="{{ lookupTokens[key]|default('') }}">
-<div class="united-lookup-popover" data-lookup-panel hidden>
-<div class="united-lookup-searchbar"><i class="bi bi-search" aria-hidden="true"></i><input class="form-control" type="search" data-lookup-search role="combobox" aria-label="Pesquisar {{ field.label }}" aria-autocomplete="list" aria-expanded="false" aria-controls="lookup-results-{{ key }}" autocomplete="off" placeholder="Buscar por código, nome{{ key == 'product' ? ' ou código de barras' }}…"></div>
-<div class="united-lookup-status" data-lookup-status role="status" aria-live="polite"></div>
-<div id="lookup-results-{{ key }}" class="united-lookup-results" role="listbox" aria-labelledby="lookup-label-{{ key }}" data-lookup-results></div>
-<div class="united-lookup-pagination" data-lookup-pagination hidden></div>
-<div class="united-lookup-actions"><button type="button" data-lookup-clear>Limpar seleção</button>{% if kflow_can('connections') %}<a href="{{ path('united_lookup_settings', {form: key == 'product' ? 'products' : kind, field: key}) }}">Configurar vínculo</a>{% endif %}</div>
-</div></div>
-{% else %}<label class="{{ field.type == 'textarea' ? 'kflow-form-grid__wide' }}">{{ field.label }}{{ field.required|default(false) ? ' *' }}
-{% if field.type == 'textarea' %}<textarea class="form-control" name="data[{{ key }}]" maxlength="4000" rows="3" {{ field.required|default(false) ? 'required' }}>{{ input[key]|default('') }}</textarea>
-{% elseif field.type == 'checkbox' %}<select class="form-select" name="data[{{ key }}]"><option value="0">Não</option><option value="1" {{ input[key]|default('0') == '1' ? 'selected' }}>Sim</option></select>
-{% else %}<input class="form-control" type="{{ field.type }}" name="data[{{ key }}]" value="{{ input[key]|default('') }}" {{ field.type == 'number' ? 'min=0.000001 step=any' }} {{ field.required|default(false) ? 'required' }} maxlength="4000">{% endif %}</label>{% endif %}{% endfor %}
-<div class="kflow-form-grid__wide"><button class="btn btn-primary">Salvar documento</button>{% if kflow_can('connections') %} <a href="{{ path('kflow_erp_connect', {erp: erp, method: 'database', form: kind, step: 'mapping'}) }}">Incluir campos adicionais</a>{% endif %}</div>
-</form></section>
-<section class="kflow-surface mt-4"><h2>Documentos salvos</h2><div class="table-responsive"><table class="table kflow-table"><thead><tr><th>Número</th><th>Produto</th><th>Quantidade</th><th>Solicitante</th><th>Envio</th><th></th></tr></thead><tbody>{% for doc in documents %}<tr><td>#{{ doc.id }}</td><td>{{ doc.payload._labels.product|default(doc.payload.product) }}</td><td>{{ doc.payload.quantity }}</td><td>{{ doc.payload._labels.requester|default(doc.payload.requester) }}</td><td>{{ {'draft': 'Rascunho', 'sending': 'Enviando / conferir ERP', 'sent': 'Confirmado pelo ERP', 'unconfirmed': 'Conferir retorno no ERP'}[doc.delivery_status]|default(doc.delivery_status) }}</td><td><a href="{{ path('united_document', {id: doc.id}) }}">Abrir / acompanhar</a></td></tr>{% else %}<tr><td colspan="6">Nenhum documento salvo.</td></tr>{% endfor %}</tbody></table></div><nav class="kflow-pagination"><span>Página {{ page }} · {{ total }} documentos</span><div>{% if page > 1 %}<a href="{{ path('united_documents', {kind: kind, page: page - 1}) }}">Anterior</a>{% endif %}{% if page * 15 < total %}<a href="{{ path('united_documents', {kind: kind, page: page + 1}) }}">Próxima</a>{% endif %}</div></nav></section>
+{% if kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360'] %}<a class="btn btn-outline-primary mb-3" href="{{ path('kflow_portal_approvals') }}">Aprovações antes do ERP</a>{% endif %}
+{% set needMode = needMode|default(false) %}
+{% set lookupForm = needMode ? 'product-needs' : kind %}
+{% set documentType = needMode ? 'Necessidade de Produtos' : (kind == 'requisitions' ? 'Requisição' : (kind == 'requests' ? 'Solicitação de compra' : 'Ordem de compra')) %}
+{% set managedProcess = kind in ['requests','requisitions'] %}
+{% set excludedFields = ['application_user_code','product', 'quantity', 'new_product', 'new_product_name', 'new_product_unit', 'new_product_ncm', 'new_product_specification'] %}
+{% set direct = automaticRequest|default(false) %}
+{% set simple = kflow_simple() %}
+{% set compact = simple and managedProcess %}
+{% set currentPath = path(app.request.attributes.get('_route'),app.request.attributes.get('_route_params')) %}
+{% if compact and app.request.isMethod('GET') and not editing|default(null) and not app.request.query.has('new') and not app.request.query.has('draft') %}
+<section class="kflow-page-heading"><div><h1>{{ title }}</h1><small>{{ kflow_active_company().name }} · Filial {{ context.branch_code }}</small></div>
+<a class="btn btn-primary" href="{{ currentPath }}?new=1">＋ Nova {{ documentType|lower }}</a></section>
+{% include 'kflow/purchasing/_drafts.html.twig' %}
+<form class="d-flex gap-2 my-3" method="get"><input class="form-control" type="search" name="q" value="{{ board.q }}" placeholder="Número ou item" aria-label="Pesquisar"><button class="btn btn-outline-primary">Buscar</button></form>
+{% include 'kflow/purchasing/_grid.html.twig' %}
+{% else %}
+{% if compact %}<a href="{{ currentPath }}">← Voltar à lista</a>{% endif %}
+<section class="kflow-page-heading purchase-heading">
+    <div><span class="kflow-eyebrow">Suprimentos · {{ erp }}</span><h1>{{ editing|default(null) ? 'Editar' : 'Nova' }} {{ documentType|lower }}{% if editing|default(null) %} #{{ editing.id }}{% endif %}</h1><p>{% if needMode %}Serviços e passagem direta geram solicitação; produtos de estoque geram requisição. {% endif %}{% if direct %}Adicione os itens e envie ao Senior. Não é preciso pedir aprovação.{% elseif not needMode %}Adicione os itens e envie para aprovação.{% endif %}</p></div>
+    {% if not needMode and not compact %}<div class="purchase-heading__actions"><a class="btn btn-outline-primary" href="{{ path('kflow_movement_history',{type:kind}) }}">Consulta</a>{% if not simple %}<a class="btn btn-outline-primary" href="{{ path('kflow_procurement', {view: kind == 'purchase-orders' ? 'orders' : 'requisitions'}) }}"><i class="bi bi-diagram-3"></i> Acompanhar fluxo</a>{% endif %}{% if kflow_can('connections') %}<a class="btn btn-outline-primary" href="{{ path('kflow_process_bindings', {process: kind, purpose: 'create'}) }}"><i class="bi bi-plug"></i> Configurar integração</a>{% endif %}</div>{% endif %}
+</section>
+
+{% if sources|default([]) %}
+<form method="get" class="d-flex gap-2 align-items-end mb-3">
+<label class="flex-grow-1">Usar itens de uma solicitação liberada
+<select class="form-select" required name="source"><option value="">Escolha a solicitação</option>
+{% for src in sources %}<option value="{{ src.id }}" {{ src.id==sourceId?'selected' }}>#{{ src.id }} · {{ src.label }}</option>{% endfor %}
+</select></label><button class="btn btn-outline-primary">Trazer itens</button></form>
+{% if sourceId %}<p class="alert alert-info">Confira o fornecedor e informe o preço de cada item da solicitação #{{ sourceId }}.</p>{% endif %}
+{% endif %}
+{% if kind=='purchase-orders' %}<a class="btn btn-outline-primary" href="{{ path('kflow_order_board') }}">Consultar ordens no ERP</a>{% endif %}
+{% if not compact and board is defined and not editing|default(false) %}<details class="mb-3" {{ app.request.query.has('flowpage')?'open' }}><summary class="kf-trigger">Fluxo de {{ documentType }} · {{ board.total }} documentos</summary>{% include 'kflow/purchasing/_grid.html.twig' %}{% include 'kflow/_summary.html.twig' %}</details>{% endif %}
+{% if error %}<div class="alert alert-warning" role="alert" tabindex="-1" data-purchase-error>{{ error }}</div>{% endif %}
+{% if kflow_can('connections') and not needMode %}<a class="btn btn-outline-primary mb-3" href="{{ path('kflow_document_layout',{kind:kind}) }}">Personalizar campos e layout</a>{% endif %}
+
+{% include 'kflow/purchasing/_drafts.html.twig' %}
+    <form method="post" id="purchase-document-form" class="purchase-workbench" data-document-editor data-priorities="{{ path('kflow_purchase_priorities',{unit:context.unit,kind:lookupForm}) }}" data-company="{{ context.company_code }} · {{ kflow_active_company().name }}" data-branch="{{ context.branch_code }}" data-direct="{{ direct ? '1':'0' }}" data-process="{{ documentType|lower }}" data-kind="{{ kind }}" data-need-mode="{{ needMode ? '1' : '0' }}" data-managed-warehouse="{{ managedProcess and context.branch_code ? context.branch_code~'-UC' : '' }}" data-managed-transaction="{{ kind == 'requests' ? '91400' : (kind == 'requisitions' ? '90250' : '') }}" {% if kind=='purchase-orders' and erp=='Senior' %}data-vendor-search="{{ path('kflow_lookup',{form:'purchase-orders',field:'supplier_code',suggest:1}) }}"{% endif %} data-product-lookup-url="{{ path('kflow_lookup', {form: lookupForm, field: 'product'}) }}" data-service-lookup-url="{{ path('kflow_lookup', {form: lookupForm, field: 'service'}) }}" data-draft-key="kflow360:purchase-document:{{ lookupForm }}:{{ originId|default(0) ? 'nf-'~originId : editing.id|default('new') }}:{{ app.user.id }}:{{ kflow_active_company().id }}:{{ erp|lower }}" data-items="{{ items|json_encode|e('html_attr') }}">
+    <input type="hidden" name="form_unit" value="{{ context.unit }}">
+    <input type="hidden" name="draft_revision" value="{{ context.draft.revision|default('') }}">
+    <input type="hidden" name="draft_used" value="{{ app.request.request.get('draft_used')=='1'?'1':'0' }}">
+    <div class="alert alert-info" data-saved-draft data-open="{{ context.draft and app.request.isMethod('GET') ? 1 : 0 }}" data-content="{{ context.draft.content|default(null)|json_encode|e('html_attr') }}" {{ not context.draft?'hidden' }}>
+        <strong data-draft-info>Rascunho salvo {{ context.draft ? 'em '~context.draft.updated_at|date('d/m/Y H:i','America/Sao_Paulo') }}</strong>
+        <button type="button" class="btn btn-outline-primary ms-2" data-resume>Retomar rascunho</button>
+    </div>
+    <input type="hidden" name="confirmed_direct" value="0">
+    <input type="hidden" name="_token" value="{{ csrf_token(needMode ? 'product-need' : 'document-'~kind) }}">{% if editing|default(null) %}<input type="hidden" name="edit_revision" value="{{ editRevision }}">{% endif %}{% if origin|default(null) %}
+    <section class="alert alert-info"><h2 class="h5">OC para NF {{ origin.number }} · {{ origin.supplier }} · CNPJ {{ origin.tax_id }}</h2>
+    <p>Confira preços, centros, códigos e derivações no ERP. Para DANFE e XML, selecione os códigos internos dos itens. Selecione o fornecedor pelo CNPJ.</p>
+    <label><input type="checkbox" style="width:auto" required name="checked_origin" value="1"> Conferi as ordens do fornecedor e não existe OC para esta nota.</label>
+    <a href="{{ path('kflow_incoming',{id:originId}) }}">Voltar à nota</a></section>
+    {% endif %}<input type="hidden" name="request_key"  value="{{ requestKey }}"><input type="hidden" name="items_json" value="{{ items|json_encode|e('html_attr') }}" data-items-json>
+    {% if kflow_is_admin() %}<section class="purchase-context-bar" aria-label="Contexto do documento">
+        <div><span class="purchase-context-bar__icon"><i class="bi bi-building"></i></span><small>Empresa ativa</small><strong>#{{ kflow_active_company().id }}</strong></div>
+        <div><span class="purchase-context-bar__icon"><i class="bi bi-database-check"></i></span><small>ERP selecionado</small><strong>{{ erp }}</strong></div>
+        <div><span class="purchase-context-bar__icon"><i class="bi bi-shield-check"></i></span><small>Persistência</small><strong>Auditada</strong></div>
+        <div class="purchase-context-bar__notice"><i class="bi bi-lock"></i><span>Credenciais e dados de conexão permanecem protegidos no servidor. Esta tela não grava nem expõe senhas do ERP.</span></div>
+    </section>
+
+    {% endif %}<nav class="purchase-stepper" aria-label="Etapas do preenchimento">
+        <a href="#document-identification"><span>01</span><strong>Identificação</strong><small>quem está solicitando</small></a>
+        <a href="#document-items"><span>02</span><strong>Produtos e serviços</strong><small>linhas do documento</small></a>
+
+        <a href="#document-flow"><span>03</span><strong>Finalizar</strong><small>salvar ou enviar</small></a>
+    </nav>
+
+    {% if simple %}
+<nav class="kf-shortcuts" aria-label="Pedido">
+    <a href="#document-identification">1. Dados</a>
+    <a href="#document-items">2. Itens</a>
+    <a href="#document-flow">3. Finalizar</a>
+</nav>
+{% endif %}
+<section class="purchase-step-card" id="document-identification">
+        <div class="purchase-step-card__heading"><span>01</span><div><h2>Dados do pedido</h2><p>Confira o solicitante e preencha os dados necessários.</p></div></div>
+        {% if kflow_is_admin() %}<div class="purchase-erp-note"><i class="bi bi-shield-lock"></i><div><strong>Contexto protegido da empresa e do usuário</strong><span>Empresa, filial e solicitante são definidos pelo vínculo Empresa → ERP e pela conta da plataforma. A escolha do departamento define o centro de custo para todos os itens.</span>{% if kflow_can('connections') %}<a href="{{ path('kflow_lookup_settings', {form: kind}) }}">Configurar origens de listas e contas</a>{% endif %}</div></div>{% endif %}
+        <div class="purchase-form-grid">
+        {% set deptChoice=app.request.request.get('department')|default(input._department.id|default(0) ? input._department.id~'-'~input._department.revision : '') %}
+        <label class="purchase-field"><span class="purchase-field__label">Departamento de destino</span>
+            <select name="department" data-department class="form-select" {{ context.restricted or (context.platform_only and not context.cost_center) ? 'required' }}>
+                <option value="">{{ context.cost_center ? 'Padrão do solicitante · '~context.cost_center : 'Selecione o departamento' }}</option>
+                {% for dep in context.departments %}
+                    {% set ref=dep.id~'-'~dep.revision %}
+                    <option value="{{ ref }}" data-center="{{ dep.cost_center }}" {{ ref==deptChoice or (not deptChoice and context.cost_center and dep.cost_center==context.cost_center)?'selected' }}>{{ dep.cost_center }}-{{ dep.name }}</option>
+                {% endfor %}
+                {% if context.department.id is defined and not context.department.id and deptChoice starts with 'erp:' %}
+                    <option value="{{ deptChoice }}" selected data-center="{{ context.department.cost_center }}">{{ context.department.name }} · {{ context.department.cost_center }}</option>
+                {% endif %}
+            </select>
+            <small>Centro de custo do pedido · <b data-selected-center data-default="{{ context.cost_center }}">{{ context.cost_center ?: 'Selecione' }}</b></small>
+        </label>
+        <div class="purchase-field"><span class="purchase-field__label">Outros centros da empresa</span>
+            <button type="button" class="btn btn-outline-primary" {{ context.restricted ? "hidden disabled" }} data-centers="{{ path('kflow_department_centers',{kind:lookupForm,unit:context.unit}) }}">Consultar centros no ERP</button>
+            <small role="status" data-centers-status></small>
+        </div>
+        {% for key, field in fields %}{% if key not in excludedFields and not (managedProcess and key in ['notes','need']) %}
+{% if (managedProcess and field.visibility == 'managed' and key != 'warehouse') or (not kflow_is_admin() and key in ['company_code','branch_code','erp_requester_code','processing_type','operation_type','system_identifier','external_identifier','approval_required']) %}<input type="hidden" name="data[{{ key }}]" value="{{ input[key]|default(field.default|default('')) }}">{% else %}
+            <label class="purchase-field {{ field.wide ? 'purchase-field--wide' }}"><span class="purchase-field__label">{{ field.label }}{% if field.required|default(false) %} <em>*</em>{% endif %}</span>
+            {% set value = input[key]|default(field.default|default('')) %}
+            {% if key == 'requester' %}<div class="d-flex gap-2"><input class="form-control" readonly aria-label="Requisitante" value="{{ context.requester }}"><input class="form-control" readonly {% if not context.platform_only and not context.fixed_center %}data-requester-profile="{{ path('kflow_requester_profile') }}"{% endif %} aria-label="Centro de custo do requisitante" value="{{ context.cost_center ?: (context.platform_only ? 'Sem centro de custo' : 'Consulta pendente') }}"></div><small data-requester-profile-message>{% if context.platform_only or context.fixed_center %}Centro de custo do cadastro no United Ati. {{ context.cost_center ? '' : 'Peça ao administrador para preenchê-lo nesta filial.' }}{% else %}Centro de custo obtido do cadastro do requisitante no ERP. {{ context.cost_center_message|default('') }}{% endif %}</small>{% elseif key in lockedFields or (managedProcess and key == 'warehouse') %}<input type="hidden" name="data[{{ key }}]" value="{{ value }}"><input class="form-control" value="{{ value ?: 'Não configurado no vínculo' }}" readonly aria-readonly="true"><small class="kflow-input-help">Preenchido automaticamente pelo contexto ativo.</small>
+            {% elseif field.type == 'textarea' %}<textarea class="form-control" name="data[{{ key }}]" maxlength="4000" rows="3" {{ key == 'notes' and managedProcess ? 'minlength=20 data-meaningful-observation' }} {{ field.required|default(false) ? 'required' }}>{{ value }}</textarea>
+            {% elseif field.type == 'checkbox' %}<span class="purchase-toggle"><input type="hidden" name="data[{{ key }}]" value="0"><input type="checkbox" name="data[{{ key }}]" value="1" {{ value == '1' or value == 1 ? 'checked' }}><span>Sim, aplicar ao documento</span></span>
+            {% elseif field.type == 'select' %}<select class="form-select" name="data[{{ key }}]" {{ field.required|default(false) ? 'required' }}>{% for optionValue, optionLabel in field.options|default({}) %}<option value="{{ optionValue }}" {{ value == optionValue ? 'selected' }}>{{ optionLabel }}</option>{% endfor %}</select>
+            {% else %}<input class="form-control" type="{{ field.type }}" name="data[{{ key }}]" value="{{ value }}" {{ field.type == 'number' ? 'min=0 step=any' }} {{ field.required|default(false) ? 'required' }} maxlength="4000">{% endif %}
+            </label>
+        {% endif %}{% endif %}{% endfor %}
+        </div>
+    </section>
+
+    <section class="purchase-step-card purchase-items" data-items-workspace id="document-items">
+        <div class="purchase-step-card__heading purchase-step-card__heading--split"><div class="purchase-step-card__title"><span>02</span><div><h2>Produtos e serviços</h2><p>Inclua todos os itens antes de salvar. Cada item mantém quantidade, preço estimado e dados de integração.</p></div></div><div class="purchase-item-actions"><button type="button" class="btn btn-primary" data-add-item="product">＋ Incluir item</button>
+{% if managedProcess and (kflow_can('products') or kflow_can('services')) %}
+<button class="btn btn-outline-primary" type="button" data-register-item>Item sem cadastro</button>
+{% endif %}</div></div>
+        <div class="purchase-items__metrics"><div><small>Itens</small><strong data-item-count>0</strong></div><div><small>Produtos</small><strong data-product-count>0</strong></div><div><small>Serviços</small><strong data-service-count>0</strong></div><div><small>Valor estimado</small><strong data-estimated-total>R$ 0,00</strong></div></div>
+        <div class="table-responsive purchase-items__table"><table class="table"><thead><tr><th>#</th><th>Tipo</th><th>Código / descrição</th><th>Prioridade</th><th>Qtd.</th><th>UN</th><th>Preço estimado</th><th>Previsão</th><th aria-label="Ações"></th></tr></thead><tbody data-items-body><tr data-empty-row><td colspan="9">Nenhum item adicionado. Inclua um produto ou serviço para continuar.</td></tr></tbody></table></div>
+        <p class="purchase-items__message" role="status" aria-live="polite" data-item-message></p>
+        {% if kflow_is_admin() %}<p class="purchase-items__hint"><i class="bi bi-shield-check"></i> O navegador não recebe credenciais do ERP. Os dados serão processados somente pelo vínculo salvo para {{ erp }}.</p>{% endif %}
+    </section>
+
+    <section class="purchase-step-card purchase-registration" id="document-review">
+{% if not compact %}<h2>Finalizar pedido</h2>{% endif %}
+{% if managedProcess %}<label class="purchase-field">Necessidade da compra<textarea readonly class="form-control" rows="2" data-need-summary placeholder="Preenchida pelas justificativas dos itens"></textarea></label>{% endif %}
+        {% if not needMode %}<details class="purchase-disclosure"><summary><span><i class="bi bi-plus-circle"></i> Produto ou serviço inexistente no ERP</span><small>Use somente se o item não existir no catálogo.</small></summary><div class="purchase-form-grid purchase-form-grid--inside">
+        {% for key in ['new_product','new_product_name','new_product_unit','new_product_ncm','new_product_specification'] %}{% set field = fields[key]|default(null) %}{% if field %}
+            <label class="purchase-field {{ field.type == 'textarea' ? 'purchase-field--wide' }}" {% if key starts with 'new_product_' %}data-new-product-field{% endif %}>{{ field.label }}{% if field.required|default(false) %}<em>*</em>{% endif %}
+            {% set value = input[key]|default(field.default|default('')) %}
+            {% if field.type == 'checkbox' %}<span class="purchase-toggle"><input type="hidden" name="data[{{ key }}]" value="0"><input type="checkbox" name="data[{{ key }}]" value="1" data-new-product-toggle {{ value == '1' or value == 1 ? 'checked' }}><span>Sim, iniciar análise de cadastro</span></span>
+            {% elseif field.type == 'textarea' %}<textarea class="form-control" name="data[{{ key }}]" maxlength="4000" rows="3" {{ key == 'notes' and managedProcess ? 'minlength=20 data-meaningful-observation' }}>{{ value }}</textarea>
+            {% else %}<input class="form-control" type="{{ field.type }}" name="data[{{ key }}]" value="{{ value }}" maxlength="4000">{% endif %}
+            </label>
+        {% endif %}{% endfor %}
+        </div></details>{% endif %}
+
+        <div class="purchase-review-grid" data-document-review>
+            <article><i class="bi bi-list-check"></i><small>Linhas preparadas</small><strong data-review-items>0 item(ns)</strong><span>Produtos e serviços serão mantidos separadamente no vínculo.</span></article>
+            <article><i class="bi bi-cash-coin"></i><small>Estimativa do documento</small><strong data-review-total>R$ 0,00</strong><span>Valor para triagem, alçada e comparação de propostas.</span></article>
+            <article><i class="bi bi-patch-check"></i><small>Conferência local</small><strong data-review-ready>Inclua os itens</strong><span>O envio só é liberado depois das etapas do fluxo e do vínculo configurado.</span></article>
+        </div>
+        <div class="purchase-submit-bar" id="document-flow"><div><span class="kflow-eyebrow">03 · FINALIZAR</span><strong>Pronto para salvar?</strong><p>{% if direct %}O envio é imediato para itens cadastrados. Aguarde a confirmação do número no Senior.{% else %}Acompanhe o andamento na Consulta.{% endif %}</p></div><div><button type="button" class="btn btn-outline-primary" data-save-draft><i class="bi bi-floppy"></i> Salvar rascunho</button><button class="btn btn-primary"><i class="bi bi-check2-circle"></i> {{ direct ? 'Enviar ao Senior' : 'Salvar e encaminhar' }}</button></div></div>
+    </section>
+</form>
+
+<dialog id="registration-window" class="kf-sheet" style="width:min(1100px,96vw);max-width:96vw">
+<button class="btn-close float-end" type="button" aria-label="Fechar" data-registration-close></button>
+<h2>Cadastro de item</h2>
+<p>Cadastre o item, aguarde a validação e volte à pesquisa. Salve o pedido como rascunho se precisar continuar depois.</p>
+{% for form,label in {products:'Produto',services:'Serviço'} %}
+{% if kflow_can(form) %}<a target="registration-frame" class="btn btn-outline-primary" href="{{ path('kflow_write',{form:form,action:'insert',method:kflow_active_company() ? context.writeMethod|default('webservice') : 'webservice'}) }}">{{ label }}</a>{% endif %}
+{% endfor %}
+<iframe name="registration-frame" title="Cadastro no United Ati" style="width:100%;height:66vh;border:0"></iframe>
+</dialog>
+<dialog class="purchase-item-dialog"  data-item-dialog aria-labelledby="purchase-item-dialog-title"><form method="dialog" data-kind="{{ kind }}" data-item-form><header><div><span class="kflow-eyebrow">ITEM DO DOCUMENTO</span><h2 id="purchase-item-dialog-title" data-item-dialog-title>Adicionar item</h2></div><button type="button" class="btn btn-sm btn-outline-primary" data-close-item-dialog aria-label="Fechar"><i class="bi bi-x-lg"></i></button></header><div class="purchase-item-dialog__body purchase-form-grid">
+    <label hidden class="purchase-field">Tipo<select class="form-select" name="type" data-item-type><option value="product">Produto</option><option value="service">Serviço</option></select></label>
+    <label class="purchase-field"><span class="purchase-field__label"><span data-item-code-label>Código do produto no ERP</span> <em>*</em></span><input class="form-control" name="code" maxlength="40" required></label>
+    <section class="purchase-field purchase-field--wide purchase-item-catalog"><div><strong>Catálogo vinculado ao ERP</strong><small>Pesquise e selecione somente produtos ou serviços da empresa e conexão ativas.</small></div><div class="input-group"><input class="form-control" type="search" data-item-catalog-search placeholder="Código ou descrição"><button type="button" class="btn btn-outline-primary" data-item-catalog-search-button><i class="bi bi-search"></i> Buscar</button></div><div class="purchase-item-catalog__results" data-item-catalog-results aria-live="polite"></div></section>
+    <label hidden class="purchase-field purchase-field--wide">Descrição<input class="form-control" name="description" maxlength="250" placeholder="Descrição exibida ao solicitante e aos aprovadores"></label>
+    <label class="purchase-field" data-product-only>Derivação do produto<input class="form-control" name="derivation" maxlength="20"></label>
+    <label class="purchase-field" data-product-only>Depósito / local<input class="form-control" name="warehouse" maxlength="30" {{ managedProcess ? 'readonly aria-readonly=true' }}></label>
+    <label class="purchase-field"><span class="purchase-field__label">Unidade <em>*</em></span><input class="form-control" name="unit" maxlength="12" value="UN" required></label>
+    <label class="purchase-field"><span class="purchase-field__label">Quantidade <em>*</em></span><input class="form-control" name="quantity" type="number" min="0.00001" step="0.00001" value="1" required></label>
+<label class="purchase-field">Prioridade<select class="form-select" name="priority">{% for code,label in {1:'Normal · 7 dias',2:'Urgente · 1 dia',3:'Manutenção/Obras · 20 dias',4:'Serviços · 10 dias',5:'Contratos · 30 dias'} %}<option value="{{ code }}">{{ code }} - {{ label }}</option>{% endfor %}</select></label>
+    <label class="purchase-field">Preço unitário estimado<input class="form-control" name="estimated_unit_price" type="number" min="0" step="0.000001" value="1"></label>
+    {% if not managedProcess %}<label class="purchase-field">Transação<input class="form-control" name="transaction_code" maxlength="20" data-item-transaction></label>
+    <label class="purchase-field">Centro de custo<input class="form-control" name="cost_center" maxlength="30"></label>
+    <label class="purchase-field">Conta contábil<input class="form-control" name="accounting_account" maxlength="30"></label>
+    <label class="purchase-field">Conta financeira<input class="form-control" name="financial_account" maxlength="30"></label>
+{% else %}<label class="purchase-field">Centro de custo<select name="department_choice" class="form-select"></select></label>{% endif %}
+    <input type="hidden" name="requester_approval" value="N">
+    <label class="purchase-field">Data da necessidade<input class="form-control" name="requested_date" type="date"></label>
+    <label class="purchase-field"><span class="purchase-field__label">Previsão de entrega{% if kind == 'requests' and erp == 'Senior' %} <em>*</em>{% endif %}</span><input class="form-control" name="delivery_date" title="Prazo sugerido em dias corridos: baixa 7, média 5, alta 3" type="date" {{ kind == 'requests' and erp == 'Senior' ? 'required' }}></label>
+    {% if kflow_is_admin() %}<details class="purchase-item-advanced purchase-field--wide"><summary><i class="bi bi-sliders"></i> Detalhes avançados do item</summary><div class="purchase-item-advanced__grid">
+        <label class="purchase-field" data-product-only>Agrupamento de compras<input class="form-control" name="purchase_group" maxlength="20"></label>
+        <label class="purchase-field">Agrupamento de estoque<input class="form-control" name="stock_group" maxlength="20"></label>
+        <label class="purchase-field" data-product-only>Usuário comprador<input class="form-control" name="buyer_code" maxlength="30"></label>
+        <label class="purchase-field">Código do cliente<input class="form-control" name="customer_code" maxlength="30"></label>
+        <label class="purchase-field">Código do bem<input class="form-control" name="asset_code" maxlength="30"></label>
+        <label class="purchase-field">Bem principal<input class="form-control" name="main_asset_code" maxlength="30"></label>
+        <label class="purchase-field">Filial do pedido de venda<input class="form-control" name="sales_branch" maxlength="30"></label>
+        <label class="purchase-field">Número do pedido de venda<input class="form-control" name="sales_order_number" maxlength="30"></label>
+        <label class="purchase-field">Sequência do pedido de venda<input class="form-control" name="sales_order_item" maxlength="30"></label>
+    </div></details>{% endif %}
+    <label class="purchase-field purchase-field--wide">Justificativa de compra para o Gerente<textarea class="form-control" name="notes" maxlength="{{ erp == 'Senior' and kind == 'requisitions' ? 250 : 1000 }}" minlength="20" required data-meaningful-observation rows="3"></textarea><small>Descreva a aplicação: mínimo de 20 caracteres, incluindo 15 letras ou números, sem texto repetitivo.</small></label>
+</div><footer><button type="button" class="btn btn-outline-primary" data-close-item-dialog>Cancelar</button><button class="btn btn-primary" value="save"><i class="bi bi-check2"></i> Salvar item</button></footer></form></dialog>
+
+<div class="kflow-surface mt-3"><h2>Rascunhos de hoje</h2><div data-today-drafts>{% for draft in context.drafts %}{% if draft.updated_at|date('Y-m-d','America/Sao_Paulo')=='now'|date('Y-m-d','America/Sao_Paulo') %}{{ _self.resume(draft,lookupForm) }}{% endif %}{% endfor %}</div></div>
+{% if not needMode and not compact %}{{ include('kflow/history/_daily.html.twig',{daily:kflow_daily_history(kind),historyType:kind}) }}{% endif %}
+{% endif %}
 {% endblock %}
+
+{% macro resume(d,kind) %}
+<a class="kf-draft" data-draft-ref="{{ d.revision }}" href="{{ d.document_id>0 ? path('kflow_document_edit',{id:d.document_id,draft:d.revision}):(kind=='product-needs'?path('kflow_product_needs',{draft:d.revision}):path('kflow_documents',{kind:kind,draft:d.revision})) }}"><b>{{ d.updated_at|date('d/m/Y H:i','America/Sao_Paulo') }}</b> {{ d.label }} · {{ d.qty }} itens <strong>Editar →</strong></a>
+{% endmacro %}

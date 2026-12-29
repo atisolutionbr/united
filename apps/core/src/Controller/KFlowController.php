@@ -9,6 +9,7 @@ use App\Entity\CompanyMembership;
 use App\Entity\User;
 use App\Service\ErpCatalog;
 use App\Service\ErpConnectionProfile;
+use App\Service\ErpSnapshotStore;
 use App\Service\DatabaseSchemaInspector;
 use App\Service\ConnectionSecretCipher;
 use App\Service\CnpjWsRegistry;
@@ -21,6 +22,7 @@ use App\Service\SeniorPartyCatalog;
 use App\Service\SeniorProductCatalog;
 use App\Service\SeniorWebServiceCatalog;
 use App\Service\SeniorWebServiceManager;
+use App\Service\WebServiceTransport;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -31,12 +33,9 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
-use Symfony\Contracts\HttpClient\HttpClientInterface;
-use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\Cache\CacheInterface;
-use Symfony\Contracts\Cache\ItemInterface;
 
-#[Route('/unitedati')]
+#[Route('/kflow')]
 #[IsGranted(User::ROLE_USER)]
 final class KFlowController extends AbstractController
 {
@@ -46,7 +45,7 @@ final class KFlowController extends AbstractController
         'fornecedor' => ['title' => 'Fornecedor', 'description' => 'Cadastro e gestão de fornecedores.', 'icon' => 'truck'],
         'transportador' => ['title' => 'Transportador', 'description' => 'Cadastro e gestão de transportadores.', 'icon' => 'truck-flatbed'],
         'requisicao' => ['title' => 'Requisição', 'description' => 'Criação e acompanhamento de requisições.', 'icon' => 'clipboard2-plus'],
-        'aprovacao' => ['title' => 'Aprovação', 'description' => 'Central de aprovações dos fluxos do United Ati.', 'icon' => 'check2-square'],
+        'aprovacao' => ['title' => 'Aprovação', 'description' => 'Central de aprovações dos fluxos do KFlow360.', 'icon' => 'check2-square'],
         'aprovacao-requisicao' => ['title' => 'Aprovação Requisição', 'description' => 'Fluxo de aprovação de requisições.', 'icon' => 'check2-square'],
         'solicitacao' => ['title' => 'Solicitação', 'description' => 'Solicitações operacionais da plataforma.', 'icon' => 'send'],
         'aprovacao-solicitacao' => ['title' => 'Aprovação Solicitação', 'description' => 'Fluxo de aprovação de solicitações.', 'icon' => 'check2-circle'],
@@ -66,9 +65,11 @@ final class KFlowController extends AbstractController
         private readonly ConnectionSecretCipher $secretCipher,
         private readonly DatabaseSchemaInspector $databaseSchemaInspector,
         private readonly SeniorProductCatalog $seniorProductCatalog,
+        private readonly \App\Service\MappedServiceCatalog $serviceCatalog,
         private readonly SeniorCustomerCatalog $seniorCustomerCatalog,
         private readonly SeniorPartyCatalog $seniorPartyCatalog,
         private readonly \App\Service\RemoteFormCatalog $remoteFormCatalog,
+        private readonly \App\Service\CatalogTotals $catalogTotals,
         private readonly \App\Service\ProcessGateway $processGateway,
         private readonly SeniorWebServiceCatalog $seniorWebServiceCatalog,
         private readonly SeniorWebServiceManager $seniorWebServiceManager,
@@ -78,8 +79,9 @@ final class KFlowController extends AbstractController
         private readonly KFlowRelease $release,
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly CnpjWsRegistry $cnpjWsRegistry,
-        private readonly HttpClientInterface $httpClient,
+        private readonly WebServiceTransport $webServiceTransport,
         private readonly CacheInterface $cache,
+        private readonly ErpSnapshotStore $erpSnapshots,
         private readonly CsrfTokenManagerInterface $csrfTokenManager,
         #[Autowire('%env(METABASE_URL)%')]
         private readonly string $metabaseUrl,
@@ -87,40 +89,150 @@ final class KFlowController extends AbstractController
     }
 
     #[Route('', name: 'kflow_dashboard', methods: ['GET'])]
-    public function dashboard(Request $request): Response
+    public function dashboard(Request $request, \App\Service\ManagementView $view): Response
     {
         $this->requireMenu('dashboard');
+        return $this->render('kflow/management.html.twig',['board'=>$view->summary($this->currentUser(),$this->activeConnection(),$request)]);
+    }
+
+    #[Route('/configuracoes/indicadores', name: 'kflow_catalog_panel', methods: ['GET'])]
+    public function catalogPanel(Request $request, \App\Service\ProcurementStore $procurement, \App\Service\CatalogQualityStore $quality): Response
+    {
+        if (!$this->access->isPlatformAdmin($this->currentUser())) throw $this->createAccessDeniedException();
         $connection = $this->activeConnection();
         $activeErp = $connection?->getErpName();
-        if ($request->query->getBoolean('refresh')) $request->getSession()->save();
         $products = ['recordCount' => 0, 'products' => []];
         $customers = ['recordCount' => 0, 'missingAddressCount' => 0, 'staleCount' => 0];
         $suppliers = ['recordCount' => 0, 'missingAddressCount' => 0, 'staleCount' => 0];
         if ($connection instanceof ErpConnection) {
-            $products = $this->cachedResult('products', 1, $connection, $request->query->getBoolean('refresh'));
-            $customers = $this->cachedResult('customers', 1, $connection, $request->query->getBoolean('refresh'));
-            $suppliers = $this->cachedResult('suppliers', 1, $connection, $request->query->getBoolean('refresh'));
+            // The dashboard only reads preserved snapshots. Its refresh button updates
+            // the three sources in parallel so one unavailable ERP endpoint cannot block navigation.
+            $products = $this->cachedResult('products', 1, $connection, false, true);
+            $customers = $this->cachedResult('customers', 1, $connection, false, true);
+            $suppliers = $this->cachedResult('suppliers', 1, $connection, false, true);
         }
-        $productSample = $products['products'] ?? [];
-        $sanitization = $this->sanitizationService->analyze($productSample);
-        $fiscalPending = count(array_filter($productSample, static fn (array $product): bool => '' === trim((string) ($product['Ncm'] ?? ''))));
+
+        $totals = $summaries = [];
+        if ($connection) {
+            foreach (['products'=>$products, 'customers'=>$customers, 'suppliers'=>$suppliers] as $type=>$cached) {
+                $summaries[$type]=$quality->preview($connection,$type);
+                if (empty($cached['pending']) && (!empty($cached['totalKnown']) || ($connection->getConnectionMethod()==='database' && !empty($cached['configured'])))) {
+                    $totals[$type]=$cached['recordCount']??null;
+                } elseif ($connection->getConnectionMethod() !== 'database') {
+                    try {
+                        $query=\App\Service\CatalogTotals::query($connection,$type);
+                        $totals[$type]=$this->catalogTotals->read($connection,$query)['total']??null;
+                    } catch (\InvalidArgumentException) { /* Unconfigured catalog. */ }
+                }
+            }
+        }
 
         return $this->render('kflow/dashboard.html.twig', [
+            'savedTotals'=>$totals, 'summaries'=>$summaries,
+            'procurementMetrics' => $connection ? $procurement->metrics($connection->getId()) : null,
             'activeErp' => $activeErp,
             'connectionMethod' => $connection?->getConnectionMethod() ?? 'database',
             'metricsError' => !empty($products['error']) || !empty($customers['error']) || !empty($suppliers['error']),
             'pendingMetrics' => ['products' => $products['pending'] ?? false, 'customers' => $customers['pending'] ?? false, 'suppliers' => $suppliers['pending'] ?? false],
             'erpCount' => count($this->erpCatalog->all()),
             'metrics' => [
-                'duplicates' => count($sanitization['duplicates']),
-                'fiscalPending' => $fiscalPending,
-                'products' => (int) ($products['recordCount'] ?? 0),
-                'clientsMissingAddress' => (int) ($customers['missingAddressCount'] ?? 0),
-                'clientsStale' => (int) ($customers['staleCount'] ?? 0),
-                'suppliersMissingAddress' => (int) ($suppliers['missingAddressCount'] ?? 0),
-                'suppliersStale' => (int) ($suppliers['staleCount'] ?? 0),
+                'duplicates' => null,
+                'fiscalPending' => null,
+                'products' => empty($products['error']) && ($products['totalKnown']??$connection?->getConnectionMethod()==='database') ? ($products['recordCount']??null) : null,
+                'clientsMissingAddress' => null,
+                'clientsStale' => null,
+                'suppliersMissingAddress' => null,
+                'suppliersStale' => null,
             ],
         ]);
+    }
+
+    #[Route('/catalog-preload',name:'kflow_catalog_preload_context',methods:['GET'])]
+    public function catalogPreloadContext(Request $request): JsonResponse
+    {
+        $this->requireMenu('dashboard');$c=$this->activeConnection();
+        if (!$c) return $this->json(['context'=>null,'types'=>[]]);
+        $types=[];
+        foreach (['products','services','customers','suppliers','carriers'] as $type) {
+            $menu=$type==='customers'?'clients':$type;
+            $processAllowed=$this->access->can($this->currentUser(),'requisition')||$this->access->can($this->currentUser(),'solicitation')||$this->access->can($this->currentUser(),'product_needs');
+            if ($this->access->can($this->currentUser(),$menu) || (in_array($type,['products','services'],true)&&$processAllowed)) $types[]=$type;
+        }
+        $nonce=$request->getSession()->get('kflow_preload_nonce');
+        if (!$nonce) {$nonce=bin2hex(random_bytes(16));$request->getSession()->set('kflow_preload_nonce',$nonce);}
+        $key=hash('sha256',json_encode([$this->currentUser()->getId(),$c->getId(),$c->getConnectionMethod(),$c->getSettingsForMethod($c->getConnectionMethod()),$types,$nonce]));
+        return $this->json(['connection'=>$c->getId(),'context'=>$key,'types'=>$types,'token'=>$this->csrfTokenManager->getToken('catalog-preload')->getValue()],200,['Cache-Control'=>'private, no-store']);
+    }
+
+    #[Route('/catalog-preload/{type}',name:'kflow_catalog_preload',requirements:['type'=>'products|services|customers|suppliers|carriers'],methods:['POST'])]
+    public function catalogPreload(string $type, Request $request): JsonResponse
+    {
+        $this->requireMenu('dashboard');
+        if (!$this->isCsrfTokenValid('catalog-preload',(string)$request->request->get('_token'))) throw $this->createAccessDeniedException();
+        $c=$this->activeConnection();if (!$c) throw $this->createNotFoundException();
+        $menu=$type==='customers'?'clients':$type;
+        $processAllowed=$this->access->can($this->currentUser(),'requisition')||$this->access->can($this->currentUser(),'solicitation')||$this->access->can($this->currentUser(),'product_needs');
+        if (!$this->access->can($this->currentUser(),$menu) && !(in_array($type,['products','services'],true)&&$processAllowed)) throw $this->createAccessDeniedException();
+        $expected=$request->request->getInt('connection');
+        if ($expected && $expected !== $c->getId()) return $this->json(['error'=>'A filial mudou. Atualize a página.'],409);
+        $request->getSession()->save();
+        $force=$request->request->getBoolean('refresh');
+        $result=$this->cachedResult($type,1,$c,false,true);
+        if (empty($result['configured'])) return $this->json(['ok'=>true,'skipped'=>true,'message'=>'Cadastro sem vínculo configurado.']);
+        // Never queue up PHP workers waiting on an ERP request from another tab or user.
+        $lock=null;
+        try {
+            $denied=str_contains((string)($result['warning']??$result['error']??''),'F000CWS');
+            if ($force || (!$denied && (!empty($result['needsRefresh']) || !empty($result['pending'])))) {
+                $lock=fopen(sys_get_temp_dir().'/kflow-warm-'.$c->getId().'-'.$type.'.lock','c');
+                if (!$lock || !flock($lock, LOCK_EX|LOCK_NB)) return $this->json(['ok'=>true,'busy'=>true]);
+                $result=$this->cachedResult($type,1,$c,true,true);
+            }
+            $error=$result['warning']??$result['error']??null;
+            if ($error) return $this->json(['ok'=>false,'error'=>$error],502);
+            $known=!empty($result['totalKnown']) || $c->getConnectionMethod()==='database';
+            return $this->json(['ok'=>true, 'total'=>$known?($result['recordCount']??null):null, 'syncedAt'=>$result['syncedAt']??null]);
+        } catch (\Throwable) {
+            return $this->json(['ok'=>false,'error'=>'Consulta indisponível. Últimos dados preservados.'],502);
+        } finally {
+            if (is_resource($lock)) fclose($lock);
+        }
+    }
+
+    #[Route('/catalog-total/{type}',name:'kflow_catalog_total',requirements:['type'=>'products|services|customers|suppliers|carriers'],methods:['GET'])]
+    public function catalogTotal(string $type,Request $request):JsonResponse
+    {
+        $menu=match($type){'customers'=>'clients',default=>$type};
+        if (!$this->access->can($this->currentUser(),'dashboard')) $this->requireMenu($menu);
+        $c=\App\Service\CatalogSelection::connection($this->activeConnection(),(string)$request->query->get('status','active'));if(!$c) throw $this->createNotFoundException();
+        if($type==='services'){$settings=$c->getSettingsForMethod($c->getConnectionMethod());$settings['_catalog_search']=mb_substr(trim((string)$request->query->get('q')),0,120);$c->setSettingsForMethod($c->getConnectionMethod(),$settings);}
+        $request->getSession()->save();
+        try {
+            if ($c->getConnectionMethod()==='database') {
+                $r=$this->cachedResult($type,1,$c,true);
+                if (!empty($r['error'])||empty($r['configured'])) throw new \RuntimeException();
+                return $this->json(['total'=>$r['recordCount'],'totalKnown'=>true]);
+            }
+            return $this->json($this->catalogTotals->refresh($c,\App\Service\CatalogTotals::query($c,$type)));
+        } catch(\Throwable) {return $this->json(['total'=>null,'error'=>'Total indisponível: a origem não confirmou a contagem.'],502);}
+    }
+
+    #[Route('/catalog-quality/{type}', name:'kflow_catalog_quality', requirements:['type'=>'products|customers|suppliers'], methods:['GET'])]
+    public function catalogQuality(string $type, Request $request, \App\Service\CatalogQualityStore $quality): JsonResponse
+    {
+        $this->requireMenu('dashboard');$connection=$this->activeConnection();
+        if(!$connection)throw $this->createNotFoundException();$request->getSession()->save();
+        try {
+            $result=$quality->advance($connection,$type,function(int $page)use($connection,$type):array{
+                if($connection->getConnectionMethod()===ErpConnection::METHOD_DATABASE)return $this->cachedResult($type,$page,$connection,true);
+                $binding=\App\Service\RemoteFormCatalog::binding($connection,$type);
+                $size=($binding['query']['pagination']??'')==='senior_offset'?20:10;
+                $target=clone $connection;$method=$target->getConnectionMethod();$settings=$target->getSettingsForMethod($method);
+                $settings['timeout_seconds']=min(12,(int)($settings['timeout_seconds']??12));$target->setSettingsForMethod($method,$settings);
+                return $this->remoteFormCatalog->list($target,$type,$page,$size);
+            });
+            return $this->json($result);
+        }catch(\Throwable){return $this->json(['error'=>'Analise indisponivel: confira a consulta e os campos vinculados. Nenhum indicador parcial foi usado.'],502);}
     }
 
     #[Route('/about', name: 'kflow_about', methods: ['GET'])]
@@ -140,8 +252,8 @@ final class KFlowController extends AbstractController
     #[Route('/module/{module}', name: 'kflow_module', methods: ['GET'])]
     public function module(string $module): Response
     {
-        if ('aprovacao' === $module) return $this->redirectToRoute('united_approvals');
-        if (in_array($module, ['requisicao', 'solicitacao'], true)) return $this->redirectToRoute('united_documents', ['kind' => 'requisicao' === $module ? 'requisitions' : 'requests']);
+        if ('aprovacao' === $module) return $this->redirectToRoute('kflow_approvals');
+        if (in_array($module, ['requisicao', 'solicitacao'], true)) return $this->redirectToRoute('kflow_documents', ['kind' => 'requisicao' === $module ? 'requisitions' : 'requests']);
         if (!isset(self::MODULES[$module])) {
             throw $this->createNotFoundException();
         }
@@ -154,7 +266,7 @@ final class KFlowController extends AbstractController
     public function products(Request $request): Response
     {
         $this->requireMenu('products');
-        $connection = $this->activeConnection();
+        $connection = \App\Service\CatalogSelection::connection($this->activeConnection(), (string)$request->query->get('status','active'));
         $activeErp = $connection?->getErpName();
         $productData = [
             'configured' => false,
@@ -171,7 +283,10 @@ final class KFlowController extends AbstractController
 
         if ($connection instanceof ErpConnection) {
             $mapping = $connection->getConnectionMethod() === 'database' ? $this->effectiveMapping($connection) : ($this->partyBinding($connection, 'products')['mapping'] ?? []);
-            $productData = $this->cachedResult('products', max(1, $request->query->getInt('page', 1)), $connection);
+            $refreshProducts = $request->query->getBoolean('refresh');
+            // External reads must never hold the initial page or the user's session lock.
+            if ($refreshProducts) $request->getSession()->save();
+            $productData = $this->cachedResult('products', max(1, $request->query->getInt('page', 1)), $connection, $refreshProducts, true);
         }
 
         $products = $productData['products'];
@@ -185,6 +300,7 @@ final class KFlowController extends AbstractController
             'sanitization' => $this->sanitizationService->analyze($products),
             'fields' => [
                 ['key' => 'CodEmp', 'label' => 'Empresa'],
+                ['key' => 'StatusLabel', 'label' => 'Situação'],
                 ['key' => 'CodPro', 'label' => 'Código do Produto (ERP)'],
                 ['key' => 'DesPro', 'label' => 'Descrição do Produto'],
                 ['key' => 'CplPro', 'label' => 'Complemento da Descrição'],
@@ -209,12 +325,35 @@ final class KFlowController extends AbstractController
         ]);
     }
 
+    #[Route('/services', name: 'kflow_services', methods: ['GET'])]
+    public function services(Request $request): Response
+    {
+        $this->requireMenu('services');
+        $connection=\App\Service\CatalogSelection::connection($this->activeConnection(),(string)$request->query->get('status','active'));
+        $query=mb_substr(trim((string)$request->query->get('q')),0,120);
+        $data=['configured'=>false,'services'=>[],'error'=>null,'sourceTable'=>'','recordCount'=>0,'page'=>1,'perPage'=>10,'pageCount'=>1,'totalKnown'=>true];
+        if($connection){
+            $settings=$connection->getSettingsForMethod($connection->getConnectionMethod());$settings['_catalog_search']=$query;$connection->setSettingsForMethod($connection->getConnectionMethod(),$settings);
+            if($request->query->getBoolean('refresh'))$request->getSession()->save();
+            $data=$this->cachedResult('services',max(1,$request->query->getInt('page',1)),$connection,$request->query->getBoolean('refresh'),true);
+        }
+        $binding=$connection?$this->partyBinding($connection,'services'):[];
+        $qualityRows=array_map(static fn($row)=>['CodPro'=>$row['CodSer']??'','DesPro'=>$row['DesSer']??''],$data['services']??[]);
+        return $this->render('kflow/services.html.twig',[
+            'serviceData'=>$data,'search'=>$query,'activeErp'=>$connection?->getErpName(),'connectionMethod'=>$connection?->getConnectionMethod()??'database',
+            'sanitization'=>$this->sanitizationService->analyze($qualityRows),
+            'extraFields'=>\App\Service\IntegrationFields::forForm($connection?->getSettingsForMethod($connection->getConnectionMethod()??'')??[],$binding['form']??'services',[]),
+        ]);
+    }
+
     #[Route('/clients', name: 'kflow_clients', methods: ['GET'])]
     public function clients(Request $request): Response
     {
         $this->requireMenu('clients');
-        $connection = $this->activeConnection();
+        $connection = \App\Service\CatalogSelection::connection($this->activeConnection(), (string)$request->query->get('status','active'));
         $activeErp = $connection?->getErpName();
+        $partySearch=$connection
+            && (\App\Service\RemoteFormCatalog::binding($connection,'customers')['query']['adapter']??'')==='senior_party_directory';
         $customerData = [
             'configured' => false,
             'customers' => [],
@@ -228,12 +367,21 @@ final class KFlowController extends AbstractController
             'staleCount' => 0,
         ];
         if ($connection instanceof ErpConnection) {
-            $customerData = $this->cachedResult('customers', max(1, $request->query->getInt('page', 1)), $connection);
+            if ($request->query->getBoolean('refresh')) $request->getSession()->save();
+            $term=mb_substr(trim($request->query->getString('party')),0,80);
+            if ($term!=='' && $partySearch) {
+                $request->getSession()->save();
+                $result=$this->remoteFormCatalog->list($connection, 'customers', max(1,$request->query->getInt('page',1)),10,$term);
+                $customerData=$this->withWriteLinks($result,'customers',$connection);
+            } else {
+                $customerData = $this->cachedResult('customers', max(1, $request->query->getInt('page', 1)), $connection, $request->query->getBoolean('refresh'), true);
+            }
         }
 
         return $this->render('kflow/clients.html.twig', [
             'activeErp' => $activeErp,
             'connectionMethod' => $connection?->getConnectionMethod() ?? 'database',
+            'partySearch'=>$partySearch,
             'customerData' => $customerData,
             'extraFields' => \App\Service\IntegrationFields::forForm($connection?->getSettingsForMethod($connection->getConnectionMethod() ?? '') ?? [], $this->partyBinding($connection, 'customers')['form'] ?? 'customers', []),
         ]);
@@ -291,10 +439,12 @@ final class KFlowController extends AbstractController
     public function createCompany(Request $request): Response
     {
         $this->requirePlatformAdmin();
+        if (!$this->access->isKAdmin($this->currentUser())) throw $this->createAccessDeniedException();
         if (!$this->isCsrfTokenValid('create-company', (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
         $name = mb_substr(trim((string) $request->request->get('name')), 0, 160);
         if ('' === $name) { $this->addFlash('warning', 'Informe o nome da empresa.'); return $this->redirectToRoute('kflow_companies'); }
-        $company = (new Company($name))->setLegalName(mb_substr(trim((string) $request->request->get('legal_name')), 0, 220) ?: null)->setDocument(mb_substr(trim((string) $request->request->get('document')), 0, 24) ?: null)->setHoldingName(mb_substr(trim((string) $request->request->get('holding_name')), 0, 160) ?: null);
+        $company = (new Company($name))->setLegalName(mb_substr(trim((string) $request->request->get('legal_name')), 0, 220) ?: null)->setDocument(mb_substr(trim((string) $request->request->get('document')), 0, 24) ?: null)->setHoldingName(mb_substr(trim((string) $request->request->get('holding_name')), 0, 160) ?: null)->setProjectsEnabled($request->request->getBoolean('projects_enabled'));
+        $company->setPayableDays(max(1,min(32767,$request->request->getInt('payable_days',1))));
         $this->entityManager->persist($company);
         $this->entityManager->flush();
         $request->getSession()->set('kflow_company_id', $company->getId());
@@ -302,12 +452,95 @@ final class KFlowController extends AbstractController
         return $this->redirectToRoute('kflow_erp_index');
     }
 
+    #[Route('/companies/branch-assignment', name: 'kflow_branch_assignment', methods: ['POST'], priority: 5)]
+    public function assignBranch(Request $request): Response
+    {
+        $this->requirePlatformAdmin();
+        if (!$this->access->isKAdmin($this->currentUser())) throw $this->createAccessDeniedException();
+        if (!$this->isCsrfTokenValid('assign-branch', (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
+        $branch = $this->entityManager->find(Company::class, $request->request->getInt('branch'));
+        $name = trim((string) $request->request->get('organization'));
+        $code = trim((string) $request->request->get('code'));
+        if (!$branch || $name === '' || $code === '' || mb_strlen($name) > 160 || mb_strlen($code) > 40) {
+            $this->addFlash('warning', 'Informe empresa, filial e código válidos.');
+            return $this->redirectToRoute('kflow_companies');
+        }
+        $organization = $this->entityManager->getRepository(\App\Entity\BranchOrganization::class)->findOneBy(['name' => $name]);
+        if (!$organization) {
+            $organization = new \App\Entity\BranchOrganization($name);
+            $this->entityManager->persist($organization);
+        }
+        $branch->assignBranch($organization, $code);
+        try {
+            $this->entityManager->flush();
+            $this->addFlash('success', 'Filial vinculada à empresa.');
+        } catch (\Doctrine\DBAL\Exception\UniqueConstraintViolationException) {
+            $this->addFlash('warning', 'Confira se o código de filial já existe nesta empresa.');
+        }
+        return $this->redirectToRoute('kflow_companies');
+    }
+
+    #[Route('/companies/{company}/projects', name: 'kflow_companies_projects', methods: ['POST'])]
+    public function updateCompanyProjects(Company $company, Request $request): Response
+    {
+        $this->requirePlatformAdmin();
+        if (!$this->access->canAccessCompany($this->currentUser(), $company)) throw $this->createAccessDeniedException();
+        if (!$this->isCsrfTokenValid('company-projects-'.$company->getId(), (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
+        $company->setProjectsEnabled($request->request->getBoolean('projects_enabled'));
+        $this->entityManager->flush();
+        $this->addFlash('success', sprintf('Configuração de projetos atualizada para %s.', $company->getName()));
+        return $this->redirectToRoute('kflow_companies');
+    }
+
+    #[Route('/companies/{company}', name: 'kflow_companies_update', methods: ['POST'])]
+    public function updateCompany(Company $company, Request $request): Response
+    {
+        $this->requirePlatformAdmin();
+        if (!$this->access->canAccessCompany($this->currentUser(), $company)) throw $this->createAccessDeniedException();
+        if (!$this->isCsrfTokenValid('update-company-'.$company->getId(), (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
+
+        $name = mb_substr(trim((string) $request->request->get('name')), 0, 160);
+        if ('' === $name) {
+            $this->addFlash('warning', 'Informe o nome fantasia da empresa.');
+            return $this->redirectToRoute('kflow_companies');
+        }
+
+        $document = preg_replace('/\D+/', '', (string) $request->request->get('document')) ?? '';
+        $company
+            ->setName($name)
+            ->setPayableDays(max(1,min(32767,$request->request->getInt('payable_days',$company->getPayableDays()))))
+            ->setLegalName(mb_substr(trim((string) $request->request->get('legal_name')), 0, 220) ?: null)
+            ->setDocument(mb_substr($document, 0, 24) ?: null)
+            ->setHoldingName(mb_substr(trim((string) $request->request->get('holding_name')), 0, 160) ?: null)
+            ->setProjectsEnabled($request->request->getBoolean('projects_enabled'))
+            ->setIsActive($request->request->getBoolean('is_active'));
+        $this->entityManager->flush();
+        $this->addFlash('success', sprintf('%s atualizada.', $company->getName()));
+
+        return $this->redirectToRoute('kflow_companies');
+    }
+
     #[Route('/companies/{company}/select', name: 'kflow_company_select', methods: ['POST'])]
     public function selectCompany(Company $company, Request $request): Response
     {
-        if (!$this->isCsrfTokenValid('select-company-'.$company->getId(), (string) $request->request->get('_token')) || (!$this->access->isPlatformAdmin($this->currentUser()) && !in_array($company, $this->access->companies($this->currentUser()), true))) throw $this->createAccessDeniedException();
+        if (!$this->isCsrfTokenValid('select-company-'.$company->getId(), (string) $request->request->get('_token'))) {
+            $this->addFlash('warning', 'A página foi atualizada. Selecione a empresa novamente.');
+            return $this->redirectToRoute('kflow_dashboard');
+        }
+        if (!in_array($company, $this->access->companies($this->currentUser()), true)) throw $this->createAccessDeniedException();
+        $request->getSession()->remove('kflow_selected_erp');
         $request->getSession()->set('kflow_company_id', $company->getId());
         return $this->redirect((string) $request->request->get('redirect', $this->generateUrl('kflow_dashboard')));
+    }
+
+    #[Route('/companies/{company}/select', name: 'kflow_company_select_recover', methods: ['GET'])]
+    public function recoverCompanySelection(Company $company): Response
+    {
+        // A browser refresh after an expired POST must never leave the user on a Symfony 404 page.
+        $this->currentUser();
+        $this->addFlash('warning', 'Selecione a empresa novamente para atualizar a sessão.');
+
+        return $this->redirectToRoute('kflow_dashboard');
     }
 
     #[Route('/companies/cnpj/{document}', name: 'kflow_company_cnpj', methods: ['GET'])]
@@ -338,34 +571,172 @@ final class KFlowController extends AbstractController
     }
 
     #[Route('/users', name: 'kflow_users', methods: ['GET'])]
-    public function users(): Response
+    public function users(\App\Service\DepartmentAllocation $departments): Response
     {
         $this->requirePlatformAdmin();
-        return $this->render('kflow/users.html.twig', ['users' => $this->entityManager->getRepository(User::class)->findBy([], ['username' => 'ASC']), 'companies' => $this->access->companies($this->currentUser()), 'menuOptions' => $this->access->menuOptions()]);
+        $companies = $this->access->companies($this->currentUser());
+        $connectionsByCompany = [];
+        foreach ($companies as $company) {
+            $connectionsByCompany[$company->getId() ?? 0] = $this->entityManager->getRepository(ErpConnection::class)->findBy(['company' => $company, 'isActive' => true], ['erpName' => 'ASC']);
+        }
+        $membershipsByUser = [];
+        $departmentsByConnection=[];
+        foreach ($connectionsByCompany as $units) foreach($units as $unit) $departmentsByConnection[$unit->getId()]=$departments->options($unit);
+        $membershipSelections = [];
+        $actor=$this->currentUser();$managedIds=$actor->getManagedUserIds();
+        $candidates=$this->access->isKAdmin($actor) ? $this->entityManager->getRepository(User::class)->findBy([], ['username'=>'ASC']) : ($managedIds ? $this->entityManager->getRepository(User::class)->findBy(['id'=>$managedIds], ['username'=>'ASC']) : []);
+        $users = array_values(array_filter($candidates, fn(User $account) => $this->access->canManageUser($actor, $account)));
+        $visibleUserIds = array_map(static fn(User $account) => $account->getId(), $users);
+        foreach ($this->entityManager->getRepository(CompanyMembership::class)->findBy([], ['id' => 'ASC']) as $membership) {
+            if (!in_array($membership->getUser()->getId(), $visibleUserIds, true) || !$this->access->canAccessCompany($this->currentUser(), $membership->getCompany())) continue;
+            if (!$membership->isActive()) continue;
+            $userId = $membership->getUser()->getId() ?? 0;
+            $membershipsByUser[$userId][] = $membership;
+            $connection = $membership->getErpConnection();
+            if ($connection instanceof ErpConnection && null !== $connection->getId()) {
+                $membershipSelections[$userId][] = [
+                    'connectionId' => $connection->getId(),
+                    'identifier' => $membership->getErpIdentifier() ?? '',
+                    'name' => $membership->getErpDisplayName() ?? '',
+                    'email' => $membership->getErpEmail() ?? '',
+                    'costCenterCode' => $membership->getErpCostCenterCode() ?? '',
+                    'costCenterName' => $membership->getErpCostCenterName() ?? '',
+                    'platformOnly' => !empty($membership->getErpProfile()['platform_only']),
+                    'departments'=>$membership->getErpProfile()['departments']??[], 'departmentMode'=>!empty($membership->getErpProfile()['department_mode']),
+                    'permissions' => $membership->getMenuPermissions(),
+                ];
+            }
+        }
+
+        return $this->render('kflow/users.html.twig', [
+            'users' => $users,
+            'companies' => $companies,
+            'connectionsByCompany' => $connectionsByCompany,
+            'membershipsByUser' => $membershipsByUser,
+            'departmentsByConnection'=>$departmentsByConnection, 'membershipSelections' => $membershipSelections,
+            'menuOptions' => $this->access->menuOptions(),
+        ]);
+    }
+
+    #[Route('/users/connections/{connection}/directory', name: 'kflow_users_connection_directory', methods: ['GET'])]
+    public function platformUserDirectory(ErpConnection $connection): JsonResponse
+    {
+        $this->requirePlatformAdmin();
+        if (!$this->access->canAccessCompany($this->currentUser(), $connection->getCompany())) throw $this->createAccessDeniedException();
+        if (!$connection->isActive()) return $this->json(['ok' => false, 'message' => 'A conexão ERP selecionada está inativa.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        $method = $connection->getConnectionMethod();
+        if (!in_array($method, [ErpConnection::METHOD_DATABASE, ErpConnection::METHOD_API, ErpConnection::METHOD_WEBSERVICE], true)) return $this->json(['ok' => false, 'message' => 'Configure e salve o método de conexão antes de consultar usuários.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+
+        try {
+            return $this->json(['ok' => true, 'users' => $this->erpUserDirectoryForConnection($connection, $method, $connection->getSettingsForMethod($method))]);
+        } catch (\Throwable $exception) {
+            return $this->json(['ok' => false, 'message' => 'Não foi possível consultar os usuários no ERP. Configure a operação, a coleção, os campos e as credenciais da conexão.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
     }
 
     #[Route('/users', name: 'kflow_users_save', methods: ['POST'])]
-    public function saveUser(Request $request): Response
+    public function saveUser(Request $request, \App\Service\DepartmentAllocation $departments): Response
     {
         $this->requirePlatformAdmin();
         if (!$this->isCsrfTokenValid('save-platform-user', (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
+        $existingId = max(0, (int) $request->request->get('user_id'));
+        $user = $existingId ? $this->entityManager->getRepository(User::class)->find($existingId) : null;
+        if (null !== $user && !($user instanceof User)) { $this->addFlash('warning', 'Usuário não encontrado.'); return $this->redirectToRoute('kflow_users'); }
+        if ($user instanceof User && $this->access->isKAdmin($user) && $user->getId() !== $this->currentUser()->getId()) { $this->addFlash('warning', 'A conta KAdmin mantém acesso total e não pode ser alterada nesta tela.'); return $this->redirectToRoute('kflow_users'); }
         $username = mb_strtolower(mb_substr(trim((string) $request->request->get('username')), 0, 50));
         $email = mb_substr(trim((string) $request->request->get('email')), 0, 180);
         $name = mb_substr(trim((string) $request->request->get('full_name')), 0, 191);
-        if ('' === $username || '' === $email || '' === $name) { $this->addFlash('warning', 'Preencha usuário, nome e e-mail.'); return $this->redirectToRoute('kflow_users'); }
-        $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => $username]);
-        if (!$user instanceof User) { $user = new User(); $user->setUsername($username); $this->entityManager->persist($user); }
-        $user->setFullName($name); $user->setEmail($email); $user->setRoles([User::ROLE_USER]);
+        if (!$user instanceof User && ('' === $username || '' === $email || '' === $name)) { $this->addFlash('warning', 'Preencha usuário, nome e e-mail.'); return $this->redirectToRoute('kflow_users'); }
+        if (!$user instanceof User) {
+            $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => $username]);
+            if (!$user instanceof User) { $user = new User(); $user->setUsername($username); $user->setRoles([User::ROLE_USER]); $this->entityManager->persist($user); }
+        }
+        if ($user->getId() !== null && !$this->access->canManageUser($this->currentUser(), $user)) throw $this->createAccessDeniedException('Esta conta não está delegada à sua administração.');
+        if ('' !== $name) $user->setFullName($name);
+        if ('' !== $email) $user->setEmail($email);
         $password = (string) $request->request->get('password');
         if ('' !== $password) { if (mb_strlen($password) < 8) { $this->addFlash('warning', 'A senha deve ter ao menos 8 caracteres.'); return $this->redirectToRoute('kflow_users'); } $user->setPassword($this->passwordHasher->hashPassword($user, $password)); }
-        $companyIds = array_map('intval', is_array($request->request->all('companies')) ? $request->request->all('companies') : []);
-        $permissions = array_values(array_intersect(array_keys($this->access->menuOptions()), array_map('strval', is_array($request->request->all('permissions')) ? $request->request->all('permissions') : [])));
-        foreach ($this->access->companies($this->currentUser()) as $company) {
-            $membership = $this->entityManager->getRepository(CompanyMembership::class)->findOneBy(['company' => $company, 'user' => $user]);
-            if (in_array($company->getId(), $companyIds, true)) { if (!$membership instanceof CompanyMembership) { $membership = new CompanyMembership($company, $user); $this->entityManager->persist($membership); } $membership->setAccessOrigin('platform')->setMenuPermissions($permissions)->setIsActive(true); }
-            elseif ($membership instanceof CompanyMembership && 'platform' === $membership->getAccessOrigin()) $membership->setIsActive(false);
+        elseif (!$user->getPassword()) { $this->addFlash('warning', 'Informe uma senha inicial para a nova conta.'); return $this->redirectToRoute('kflow_users'); }
+        $userType = (string) $request->request->get('user_type', $this->access->isPlatformAdmin($user) ? 'admin' : 'normal');
+        if (!in_array($userType, ['normal', 'admin', 'approver'], true)) throw $this->createAccessDeniedException('Tipo de usuário inválido.');
+        if (!$this->access->isKAdmin($this->currentUser()) && $userType === 'admin' && !in_array(User::ROLE_ADMIN, $user->getRoles(), true)) throw $this->createAccessDeniedException('Somente KAdmin pode conceder administração.');
+        if ('admin' !== $userType && (0 === strcasecmp($user->getUserIdentifier(), 'Kadmin') || $user->getId() === $this->currentUser()->getId())) {
+            $this->addFlash('warning', 'KAdmin e o administrador em uso devem manter acesso administrativo.');
+            return $this->redirectToRoute('kflow_users');
         }
-        $this->entityManager->flush(); $this->addFlash('success', 'Usuário e permissões salvos.'); return $this->redirectToRoute('kflow_users');
+        $user->setRoles(match ($userType) { 'admin' => [User::ROLE_USER, User::ROLE_ADMIN], 'approver' => [User::ROLE_USER, User::ROLE_APPROVER], default => [User::ROLE_USER] });
+        $assignedIds = array_values(array_unique(array_filter(array_map('intval', $request->request->all('approval_users')))));
+        $assignedUsers = $assignedIds ? $this->entityManager->getRepository(User::class)->findBy(['id'=>$assignedIds]) : [];
+        foreach ($assignedUsers as $assignedUser) if (!$this->access->canManageUser($this->currentUser(), $assignedUser)) throw $this->createAccessDeniedException('Usuário de aprovação fora do seu escopo.');
+        $user->setApprovalUserIds($userType === 'approver' ? array_map(static fn(User $u) => $u->getId(), $assignedUsers) : []);
+        if ($this->access->isKAdmin($this->currentUser())) {
+            $managedIds = array_values(array_unique(array_filter(array_map('intval', $request->request->all('managed_users')))));
+            $managed = $managedIds ? $this->entityManager->getRepository(User::class)->findBy(['id'=>$managedIds]) : [];
+            $user->setManagedUserIds($userType === 'admin' ? array_map(static fn(User $u) => $u->getId(), array_filter($managed, fn(User $u) => !$this->access->isKAdmin($u))) : []);
+        }
+        $permissions = array_values(array_intersect(array_keys($this->access->menuOptions()), array_map('strval', is_array($request->request->all('permissions')) ? $request->request->all('permissions') : [])));
+        $allowedCompanies = [];
+        foreach ($this->access->companies($this->currentUser()) as $company) $allowedCompanies[$company->getId() ?? 0] = $company;
+        $connectionIds = array_values(array_unique(array_filter(array_map('intval', is_array($request->request->all('connections')) ? $request->request->all('connections') : []))));
+        $identities = $request->request->all('erp_identity');
+        $identities = is_array($identities) ? $identities : [];
+        $selectedConnections = [];
+        $connections = [] === $connectionIds ? [] : $this->entityManager->getRepository(ErpConnection::class)->findBy(['id' => $connectionIds, 'isActive' => true]);
+        foreach ($connections as $connection) {
+            $company = $connection->getCompany();
+            if (!isset($allowedCompanies[$company->getId() ?? 0])) continue;
+            $selectedConnections[$connection->getId() ?? 0] = $connection;
+            $rawIdentity = $identities[(string) $connection->getId()] ?? [];
+            $rawIdentity = is_array($rawIdentity) ? $rawIdentity : [];
+            $value = static fn (string $key, int $limit): string => mb_substr(trim((string) ($rawIdentity[$key] ?? '')), 0, $limit);
+            $local = ($rawIdentity['platform_only'] ?? '') === '1';
+            $center = trim((string)($rawIdentity['cost_center_code'] ?? ''));
+            $links=array_values(array_unique(array_map('strval',(array)($rawIdentity['departments']??[]))));
+            if ($links && array_diff($links,array_column($departments->options($connection),'id'))) throw $this->createAccessDeniedException('Departamento inválido para a filial.');
+            $departmentMode=$local && ($links || ($rawIdentity['department_mode']??'')==='1');
+            if ($local && ((!$departmentMode && $center === '') || mb_strlen($center) > (strcasecmp($connection->getErpName(),'Senior')===0 ? 9 : 30))) {
+                $this->addFlash('warning','Informe o centro de custo de '.$company->getName().' para o acesso somente KFlow360. No Senior, use até 9 caracteres.');
+                return $this->redirectToRoute('kflow_users');
+            }
+            $membership = $this->entityManager->getRepository(CompanyMembership::class)->findOneBy(['company' => $company, 'user' => $user, 'erpConnection' => $connection]);
+            if (!$membership instanceof CompanyMembership) { $membership = new CompanyMembership($company, $user); $this->entityManager->persist($membership); }
+            $membership
+                ->setErpConnection($connection)
+                ->setErpIdentity($local ? null : $value('identifier',160), $local ? null : $value('name',220), $local ? null : $value('email',180), $value('cost_center_code',80), $value('cost_center_name',180), ['connection_id'=>$connection->getId(), 'erp'=>$connection->getErpName(), 'platform_only'=>$local,'department_mode'=>$departmentMode,'departments'=>$links])
+                ->setAccessOrigin('platform')
+                ->setMenuPermissions($permissions)
+                ->setIsActive(true);
+        }
+        foreach ($this->entityManager->getRepository(CompanyMembership::class)->findBy(['user' => $user, 'accessOrigin' => 'platform']) as $membership) {
+            $connection = $membership->getErpConnection();
+            if ($connection instanceof ErpConnection && isset($allowedCompanies[$connection->getCompany()->getId() ?? 0]) && !isset($selectedConnections[$connection->getId() ?? 0])) $membership->setIsActive(false);
+        }
+        $isNew = $user->getId() === null;
+        $this->entityManager->flush();
+        if ($isNew && !$this->access->isKAdmin($this->currentUser())) {
+            $this->currentUser()->setManagedUserIds([...$this->currentUser()->getManagedUserIds(), $user->getId()]);
+            $this->entityManager->flush();
+        }
+        $this->addFlash('success', 'Usuário e permissões salvos.'); return $this->redirectToRoute('kflow_users');
+    }
+
+    #[Route('/users/{user}/delete', name: 'kflow_users_delete', methods: ['POST'])]
+    public function deleteUser(User $user, Request $request): Response
+    {
+        $this->requirePlatformAdmin();
+        if (!$this->access->canManageUser($this->currentUser(), $user)) throw $this->createAccessDeniedException();
+        if (!$this->isCsrfTokenValid('delete-platform-user-'.$user->getId(), (string) $request->request->get('_token'))) throw $this->createAccessDeniedException();
+        if ($user->getId() === $this->currentUser()->getId() || $this->access->isKAdmin($user)) { $this->addFlash('warning', 'A conta KAdmin não pode ser excluída.'); return $this->redirectToRoute('kflow_users'); }
+        try {
+            foreach ($this->entityManager->getRepository(CompanyMembership::class)->findBy(['user' => $user]) as $membership) $this->entityManager->remove($membership);
+            $this->entityManager->remove($user);
+            $this->entityManager->flush();
+            $this->addFlash('success', 'Usuário excluído e vínculos removidos.');
+        } catch (\Throwable) {
+            $this->addFlash('warning', 'Não foi possível excluir esta conta porque ela possui histórico operacional. Remova apenas os vínculos de empresa/conexão.');
+        }
+
+        return $this->redirectToRoute('kflow_users');
     }
 
     #[Route('/erp', name: 'kflow_erp_index', methods: ['GET'])]
@@ -386,9 +757,14 @@ final class KFlowController extends AbstractController
     #[Route('/erp/{erp}/select', name: 'kflow_erp_select', methods: ['POST'])]
     public function selectErp(string $erp, Request $request): Response
     {
-        $this->requireMenu('connections');
         if (!$this->erpCatalog->supports($erp) || !$this->isCsrfTokenValid('select-erp-'.$erp, (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException();
+        }
+        // Selecting an assigned ERP changes only the session for normal users.
+        if (!$this->access->isPlatformAdmin($this->currentUser())) {
+            if (!in_array($erp, $this->access->availableErps($this->currentUser()), true)) throw $this->createAccessDeniedException();
+            $request->getSession()->set('kflow_selected_erp', $erp);
+            return $this->redirectToRoute('kflow_dashboard');
         }
 
         $company = $this->currentCompany();
@@ -510,8 +886,10 @@ final class KFlowController extends AbstractController
         $userFieldDefinitions = [
             'password' => ['label' => 'Campo de senha', 'hint' => 'Senha da origem; nunca exibida na lista. Se indisponível, informe uma senha manual.'],
             'identifier' => ['label' => 'Campo de usuário', 'hint' => 'Identificador usado para login.'],
-            'name' => ['label' => 'Campo de nome', 'hint' => 'Nome exibido no United Ati.'],
+            'name' => ['label' => 'Campo de nome', 'hint' => 'Nome exibido no KFlow360.'],
             'email' => ['label' => 'Campo de e-mail', 'hint' => 'E-mail do usuário.'],
+            'cost_center_code' => ['label' => 'Código do centro de custo', 'hint' => 'Centro de custo do usuário no ERP.'],
+            'cost_center_name' => ['label' => 'Nome do centro de custo', 'hint' => 'Descrição do centro de custo no ERP.'],
         ];
         foreach ($userAccess['custom_fields'] ?? [] as $key => $field) {
             if (preg_match('/^extra_[a-f0-9]{12}$/D', (string) $key) && is_array($field)) $userFieldDefinitions[$key] = ['label' => (string) ($field['label'] ?? 'Campo adicional'), 'hint' => 'Campo adicional de usuário.'];
@@ -541,6 +919,8 @@ final class KFlowController extends AbstractController
         return $this->render('kflow/erp/connect.html.twig', [
             'erp' => $erp,
             'method' => $method,
+            'derivationConnection' => $connection,
+            'derivationConfig' => $connection?->getSettingsForMethod($connection->getConnectionMethod())['derivations'] ?? [],
             'methods' => $this->connectionProfile->connectionMethods(),
             'databaseDrivers' => $this->connectionProfile->databaseDrivers(),
             'settings' => $settings,
@@ -766,17 +1146,27 @@ final class KFlowController extends AbstractController
         }
         if ($request->request->has('form_query')) {
             $query = $request->request->all('form_query');
-            $query = array_map(static fn ($value) => trim((string) $value), array_intersect_key($query, array_flip(['operation', 'items_path', 'total_path', 'page_param', 'size_param', 'parameters', 'search_param', 'soap_user_path', 'soap_password_path'])));
+            $query = array_map(static fn ($value) => trim((string) $value), array_intersect_key($query, array_flip(['operation', 'items_path', 'total_path', 'page_param', 'size_param', 'parameters', 'search_param', 'company_parameter', 'branch_parameter', 'status_parameter', 'active_value', 'inactive_value', 'classification_service_id', 'soap_user_path', 'soap_password_path'])));
             try {
                 if (!empty($query['operation'])) {
+                    $previousQuery=$settings['form_queries'][$form]??[];
+                    if(($previousQuery['operation']??'')===$query['operation'])$query=array_replace($previousQuery,$query);
                     if ($method === 'api' && (!str_starts_with($query['operation'], '/') || str_starts_with($query['operation'], '//') || str_contains($query['operation'], '://'))) throw new \InvalidArgumentException('A rota de consulta API deve iniciar com /.');
                     if ($method === 'webservice' && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $query['operation'])) throw new \InvalidArgumentException('Informe o nome da operação de leitura SOAP.');
                     foreach (['items_path', 'total_path', 'page_param', 'size_param'] as $key) {
+                        if($key==='total_path'&&($query['pagination']??'')==='senior_offset')continue;
                         if (empty($query[$key])) throw new \InvalidArgumentException('Preencha coleção, total e parâmetros de paginação da consulta.');
                         \App\Service\ProcessGateway::readPath([], $query[$key]);
                     }
+                    if(!empty($query['classification_service_id']) && !in_array($query['classification_service_id'],array_column($settings['webservices']??[],'id'),true))throw new \InvalidArgumentException('Selecione um WebService cadastrado para consultar a classificação.');
+                    foreach(['company_parameter','branch_parameter','status_parameter','search_param'] as $key)if(!empty($query[$key]))\App\Service\ProcessGateway::readPath([],$query[$key]);
                     $parameters = json_decode($query['parameters'] ?: '{}', true, 32, JSON_THROW_ON_ERROR);
                     if (!is_array($parameters) || ($parameters && array_is_list($parameters))) throw new \InvalidArgumentException('Parâmetros fixos devem ser um objeto JSON.');
+                }
+                if (in_array($settings['form_queries'][$form]['adapter'] ?? '', ['senior_party_directory','senior_service_directory'],true) && ($query['operation'] ?? '') === 'GetDBInfo' && $method === 'webservice' && $erp === 'Senior') {
+                    $query['adapter'] = $settings['form_queries'][$form]['adapter'];
+                    $query['service_id'] = $serviceId;
+                    $query['items_path'] = 'rows'; $query['total_path'] = 'total';
                 }
                 $settings['form_queries'][$form] = $query;
             } catch (\InvalidArgumentException|\JsonException $e) {
@@ -815,15 +1205,21 @@ final class KFlowController extends AbstractController
         foreach ((array) ($accessInput['remove_fields'] ?? []) as $field) if (preg_match('/^extra_[a-f0-9]{12}$/D', (string) $field)) unset($customFields[$field]);
         $hiddenFields = array_values(array_unique(array_filter(array_map('strval', (array) ($accessInput['hidden_fields'] ?? [])), static fn (string $field): bool => in_array($field, array_merge(['identifier', 'name', 'email'], array_keys($customFields)), true))));
         $mapping = [];
-        foreach (array_merge(['identifier', 'name', 'email', 'password'], array_keys($customFields)) as $field) {
+        foreach (array_merge(['identifier', 'name', 'email', 'password', 'cost_center_code', 'cost_center_name'], array_keys($customFields)) as $field) {
             $source = (string) ($accessInput['mapping'][$field] ?? $settings['user_access']['mapping'][$field] ?? '');
             $mapping[$field] = preg_match('/^[A-Za-z_][A-Za-z0-9_.$\[\]-]{0,159}$/', $source) ? $source : '';
         }
         $settings['user_access'] = [
+            'requester_profile' => $settings['user_access']['requester_profile'] ?? [],
             'password_format' => in_array($accessInput['password_format'] ?? '', ['manual', 'plain', 'php_hash'], true) ? $accessInput['password_format'] : ($settings['user_access']['password_format'] ?? 'manual'),
             'table' => preg_match('/^[A-Za-z_][A-Za-z0-9_.]*$/', (string) ($accessInput['table'] ?? '')) ? (string) $accessInput['table'] : '',
             'endpoint' => mb_substr(trim((string) ($accessInput['endpoint'] ?? '')), 0, 240),
+            'webservice_id' => preg_match('/^ws-[a-f0-9]{8}$/D', (string) ($accessInput['webservice_id'] ?? '')) ? (string) $accessInput['webservice_id'] : '',
             'items_path' => mb_substr(trim((string) ($accessInput['items_path'] ?? '')), 0, 160),
+            'parameters' => mb_substr(trim((string) ($accessInput['parameters'] ?? '')), 0, 1000),
+            'soap_user_path' => mb_substr(trim((string) ($accessInput['soap_user_path'] ?? '')), 0, 120),
+            'soap_password_path' => mb_substr(trim((string) ($accessInput['soap_password_path'] ?? '')), 0, 120),
+            'soap_encryption_path' => mb_substr(trim((string) ($accessInput['soap_encryption_path'] ?? '')), 0, 120),
             'mapping' => $mapping,
             'custom_fields' => $customFields,
             'hidden_fields' => $hiddenFields,
@@ -858,9 +1254,9 @@ final class KFlowController extends AbstractController
                 $this->entityManager->persist($user);
                 ++$created;
             }
-            $membership = $this->entityManager->getRepository(CompanyMembership::class)->findOneBy(['company' => $company, 'user' => $user]);
+            $membership = $this->entityManager->getRepository(CompanyMembership::class)->findOneBy(['company' => $company, 'user' => $user, 'erpConnection' => $connection]);
             if (!$membership instanceof CompanyMembership) { $membership = new CompanyMembership($company, $user); $this->entityManager->persist($membership); }
-            $membership->setErpIdentity($erpUser['identifier'], $erpUser['name'], $erpUser['email'])->setAccessOrigin('erp')->setMenuPermissions($permissions)->setIsActive(true);
+            $membership->setErpConnection($connection)->setErpIdentity($erpUser['identifier'], $erpUser['name'], $erpUser['email'], $erpUser['cost_center_code'] ?? null, $erpUser['cost_center_name'] ?? null, $erpUser['profile'] ?? [])->setAccessOrigin('erp')->setMenuPermissions($permissions)->setIsActive(true);
             ++$linked;
         }
         $this->entityManager->flush();
@@ -884,6 +1280,7 @@ final class KFlowController extends AbstractController
         if (!$formConfig) return $this->json(['ok' => false, 'message' => 'Formulário não encontrado.'], Response::HTTP_NOT_FOUND);
         $available = \App\Service\IntegrationFields::forForm(array_replace($settings, ['hidden_fields' => array_diff_key($settings['hidden_fields'] ?? [], [$form => true])]), $form, $this->connectionProfile->databaseForms()[$formConfig['template']]['fields']);
         if (!isset($available[$field])) return $this->json(['ok' => false, 'message' => 'Campo não encontrado.'], Response::HTTP_NOT_FOUND);
+        if ($request->request->has('required')) $settings['field_required'][$form][$field] = $request->request->getBoolean('required');
         $hidden = array_values(array_unique(array_filter($settings['hidden_fields'][$form] ?? [], static fn ($key) => $key !== $field)));
         if (!$request->request->getBoolean('visible')) $hidden[] = $field;
         $settings['hidden_fields'][$form] = array_values(array_unique($hidden));
@@ -1101,8 +1498,10 @@ final class KFlowController extends AbstractController
     private function partyPage(Request $request, string $type, string $title, string $module, string $icon, string $singular): Response
     {
         $this->requireMenu($this->menuForModule($module));
-        $connection = $this->activeConnection();
+        $connection = \App\Service\CatalogSelection::connection($this->activeConnection(), (string)$request->query->get('status','active'));
         $activeErp = $connection?->getErpName();
+        $partySearch=$connection && $type==='suppliers'
+            && (\App\Service\RemoteFormCatalog::binding($connection,$type)['query']['adapter']??'')==='senior_party_directory';
         $partyData = [
             'configured' => false,
             'parties' => [],
@@ -1116,12 +1515,21 @@ final class KFlowController extends AbstractController
             'staleCount' => 0,
         ];
         if ($connection instanceof ErpConnection) {
-            $partyData = $this->cachedResult($type, max(1, $request->query->getInt('page', 1)), $connection);
+            if ($request->query->getBoolean('refresh')) $request->getSession()->save();
+            $term=mb_substr(trim($request->query->getString('party')),0,80);
+            if ($term!=='' && $partySearch) {
+                $request->getSession()->save();
+                $result=$this->remoteFormCatalog->list($connection, $type, max(1,$request->query->getInt('page',1)),10,$term);
+                $partyData=$this->withWriteLinks($result,$type,$connection);
+            } else {
+                $partyData = $this->cachedResult($type, max(1, $request->query->getInt('page', 1)), $connection, $request->query->getBoolean('refresh'), true);
+            }
         }
 
         return $this->render('kflow/parties.html.twig', [
             'activeErp' => $activeErp,
             'connectionMethod' => $connection?->getConnectionMethod() ?? 'database',
+            'partySearch'=>$partySearch,
             'partyData' => $partyData,
             'extraFields' => \App\Service\IntegrationFields::forForm($connection?->getSettingsForMethod($connection->getConnectionMethod() ?? '') ?? [], $this->partyBinding($connection, $type)['form'] ?? $type, []),
             'partyType' => $type,
@@ -1210,10 +1618,19 @@ final class KFlowController extends AbstractController
         $mapping = is_array($access['mapping'] ?? null) ? $access['mapping'] : [];
         $users = [];
         foreach ($rows as $row) {
-            $identifier = trim((string) ($row[$mapping['identifier'] ?? ''] ?? (!empty($mapping['identifier']) ? \App\Service\ProcessGateway::readPath($row, $mapping['identifier']) : '')));
+            $value = static function (string $field) use ($row, $mapping): string {
+                $path = (string) ($mapping[$field] ?? '');
+                if ('' === $path) return '';
+                try { $raw = $row[$path] ?? \App\Service\ProcessGateway::readPath($row, $path); } catch (\Throwable) { return ''; }
+
+                return is_scalar($raw) ? trim((string) $raw) : '';
+            };
+            $identifier = $value('identifier');
             if ('' === $identifier) continue;
-            $users[] = ['identifier' => $identifier, 'name' => trim((string) ($row[$mapping['name'] ?? ''] ?? (!empty($mapping['name']) ? \App\Service\ProcessGateway::readPath($row, $mapping['name']) : ''))), 'email' => trim((string) ($row[$mapping['email'] ?? ''] ?? (!empty($mapping['email']) ? \App\Service\ProcessGateway::readPath($row, $mapping['email']) : '')))];
-            if ($includePassword) $users[array_key_last($users)]['_password'] = (string) (!empty($mapping['password']) ? ($row[$mapping['password']] ?? \App\Service\ProcessGateway::readPath($row, $mapping['password'])) : '');
+            $profile = [];
+            foreach ($access['custom_fields'] ?? [] as $key => $field) if (is_array($field)) $profile[(string) $key] = $value((string) $key);
+            $users[] = ['identifier' => $identifier, 'name' => $value('name'), 'email' => $value('email'), 'cost_center_code' => $value('cost_center_code'), 'cost_center_name' => $value('cost_center_name'), 'profile' => $profile];
+            if ($includePassword) $users[array_key_last($users)]['_password'] = $value('password');
         }
         return $users;
     }
@@ -1221,11 +1638,16 @@ final class KFlowController extends AbstractController
     /** @return list<array{identifier: string, name: string, email: string}> */
     private function erpUserDirectory(string $erp, string $method, array $settings): array
     {
-        if (ErpConnection::METHOD_DATABASE !== $method) {
-            $connection = $this->connectionFor($erp);
-            if (!$connection) return [];
-            return $this->normalizeErpUsers($this->processGateway->readUsers($connection, $method, $settings['user_access'] ?? []), $settings['user_access'] ?? [], true);
-        }
+        $connection = $this->connectionFor($erp);
+        if (!$connection instanceof ErpConnection) return [];
+
+        return $this->erpUserDirectoryForConnection($connection, $method, $settings);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function erpUserDirectoryForConnection(ErpConnection $connection, string $method, array $settings): array
+    {
+        if (ErpConnection::METHOD_DATABASE !== $method) return $this->normalizeErpUsers($this->processGateway->readUsers($connection, $method, $settings['user_access'] ?? []), $settings['user_access'] ?? [], true);
         $access = is_array($settings['user_access'] ?? null) ? $settings['user_access'] : [];
         $table = (string) ($access['table'] ?? '');
         $columns = array_values(array_filter(array_map('strval', $access['mapping'] ?? [])));
@@ -1256,79 +1678,127 @@ final class KFlowController extends AbstractController
         if (!preg_match('#^https?://#i', $endpoint)) $endpoint = 'http://'.$endpoint;
         $port = trim((string) ($service['port'] ?? $settings['port'] ?? ''));
         if ('' !== $port && !str_contains(parse_url($endpoint, PHP_URL_HOST) ?: '', ':') && !preg_match('#:\d+(?:/|$)#', $endpoint)) $endpoint = preg_replace('#^(https?://[^/]+)#', '$1:'.$port, $endpoint) ?: $endpoint;
-        $started = hrtime(true);
-        try {
-            $options = ['timeout' => max(1, min(8, (int) ($settings['timeout_seconds'] ?? 20))), 'max_duration' => max(1, min(8, (int) ($settings['timeout_seconds'] ?? 20)))];
-            $username = trim((string) ($settings['username'] ?? '')); $encrypted = (string) ($settings['password_encrypted'] ?? '');
-            if ('' !== $username && '' !== $encrypted) $options['auth_basic'] = [$username, $this->secretCipher->decrypt($encrypted)];
-            $status = $this->httpClient->request('GET', $endpoint, $options)->getStatusCode();
-            $success = $status < 500; $message = sprintf('WebService respondeu HTTP %d.', $status);
-        } catch (TransportExceptionInterface $exception) { $success = false; $message = 'Não foi possível obter resposta do WebService.'; }
-        $elapsed = (int) round((hrtime(true) - $started) / 1_000_000);
+        $result = $this->webServiceTransport->test($endpoint, max(1, min(120, (int) ($settings['timeout_seconds'] ?? 20))), $settings);
+        $success = $result['success'];
+        $message = $result['message'];
+        $elapsed = $result['responseTimeMs'];
         if (null === $service) { $settings['last_test_at'] = (new \DateTimeImmutable())->format(DATE_ATOM); $settings['last_test_status'] = $success ? 'SUCESSO' : 'ERRO'; $settings['last_test_message'] = $message; $connection->setSettingsForMethod(ErpConnection::METHOD_WEBSERVICE, $settings); $this->entityManager->flush(); }
         return ['success' => $success, 'message' => $message, 'responseTimeMs' => $elapsed];
     }
 
-    private function cachedResult(string $type, int $page, ?ErpConnection $connection = null, bool $load = true): array
+    private function cachedResult(string $type, int $page, ?ErpConnection $connection = null, bool $load = true, bool $snapshotOnly = false): array
     {
         $companyId = $this->currentCompany()->getId() ?? 0;
         $erp = strtolower($connection?->getErpName() ?? 'none');
         $revision = $connection?->getUpdatedAt()?->getTimestamp() ?? $connection?->getConfiguredAt()?->getTimestamp() ?? 0;
-        $profileKey = substr(hash('sha256', json_encode([$connection?->getConnectionMethod(), $connection?->getSettingsForMethod($connection->getConnectionMethod() ?? '')])), 0, 20);
-        $key = sprintf('united.v5.%s.%d.%s.%s.%d.%d', $type, $companyId, $erp, $profileKey, $revision, $page);
-        if (null === $connection || !$load) {
+        if (null === $connection) return $this->emptyCachedResult($type) + ['pending' => true, 'needsRefresh' => false];
+        $profiles = \App\Service\CatalogSelection::profileKeys($connection, $type);
+        $profileKey = $profiles[0];
+        $key = sprintf('KFlow360.v7.%s.%d.%s.%s.%d.%d', $type, $companyId, $erp, $profileKey, $revision, $page);
+        if (!$load) {
             $item = $this->cache->getItem($key);
-            return $item->isHit() ? (array) $item->get() : $this->emptyCachedResult($type) + ['pending' => true];
+            if ($item->isHit()) return (array) $item->get();
+            $snapshot = $this->erpSnapshots->read($connection->getId(), $type, $page);
+            if (!in_array($snapshot['_profileKey'] ?? '', $profiles, true)) $snapshot = null;
+            if ($snapshotOnly || $connection->getConnectionMethod() === ErpConnection::METHOD_DATABASE) return $snapshot ?? $this->pendingCachedResult($type, $page, $connection);
         }
-        return $this->cache->get($key, function (ItemInterface $item) use ($type, $page, $connection): array {
+        // The network read must never hold PHP's session lock or block navigation.
+        $this->databaseSchemaInspector->releaseSession();
+        $started = hrtime(true);
+        try {
             if ($connection->getConnectionMethod() !== ErpConnection::METHOD_DATABASE) {
                 $result = $this->remoteFormCatalog->list($connection, $type, $page);
-                $item->expiresAfter(empty($result['error']) ? 300 : 2);
-                return $this->withWriteLinks($result, $type, $connection);
-            }
-            $settings = $this->settingsForConnection($connection->getErpName(), ErpConnection::METHOD_DATABASE, $connection);
-
-            if ('products' === $type) {
-                $result = $this->seniorProductCatalog->listProducts($this->productBinding($connection), $settings, $page);
-            } elseif ('customers' === $type) {
-                $result = $this->seniorCustomerCatalog->listCustomers($this->partyBinding($connection, 'customers'), $settings, $page);
             } else {
-                $result = $this->seniorPartyCatalog->list($type, $this->partyBinding($connection, $type), $settings, $page);
+                $settings = $this->settingsForConnection($connection->getErpName(), ErpConnection::METHOD_DATABASE, $connection);
+                if ('products' === $type) {
+                    $result = $this->seniorProductCatalog->listProducts($this->productBinding($connection), $settings, $page);
+                } elseif ('services' === $type) {
+                    $result = $this->serviceCatalog->list($this->partyBinding($connection,'services'),$settings,$page);
+                } elseif ('customers' === $type) {
+                    $result = $this->seniorCustomerCatalog->listCustomers($this->partyBinding($connection, 'customers'), $settings, $page);
+                } else {
+                    $result = $this->seniorPartyCatalog->list($type, $this->partyBinding($connection, $type), $settings, $page);
+                }
             }
             $result = $this->withWriteLinks($result, $type, $connection);
-            $item->expiresAfter(null === ($result['error'] ?? null) ? 300 : 2);
+        } catch (\Throwable $exception) {
+            $result = array_replace($this->pendingCachedResult($type, $page, $connection), ['error' => 'A origem externa não respondeu.', 'pending' => false]);
+        }
+        $latency = (int) round((hrtime(true) - $started) / 1_000_000);
+        if (!empty($result['error'])) {
+            $fallback = array_replace($this->pendingCachedResult($type, $page, $connection), ['pending' => false, 'needsRefresh' => false, '_profileKey' => $profileKey]);
+            $this->erpSnapshots->failure($connection->getId(), $type, $page, (string) $result['error'], $latency, $fallback);
+            $snapshot = $this->erpSnapshots->read($connection->getId(), $type, $page);
+            if (!in_array($snapshot['_profileKey'] ?? '', $profiles, true)) $snapshot = null;
+            if ($connection->getConnectionMethod() !== ErpConnection::METHOD_DATABASE) {
+                $rows = match ($type) { 'products'=>'products', 'services'=>'services', 'customers'=>'customers', default=>'parties' };
+                if (!empty($snapshot[$rows]) && !empty($result['configured'])) $result = array_replace($snapshot, ['error'=>$result['error'], 'warning'=>$result['error']]);
+                $result = array_replace($result, ['pending'=>false, 'syncFailed'=>true, 'needsRefresh'=>false]);
+                $this->cache->save($this->cache->getItem($key)->set($result)->expiresAfter(60));
+                return $result;
+            }
+            return $snapshot
+                ? array_replace($snapshot, ['warning' => $result['error'], 'syncFailed' => true, 'needsRefresh' => false])
+                : $result + ['syncFailed' => true, 'needsRefresh' => false];
+        }
+        $result['_profileKey'] = $profileKey;
+        $result += ['syncedAt' => date('Y-m-d H:i:s'), 'needsRefresh' => false, 'syncFailed' => false];
+        $this->erpSnapshots->success($connection->getId(), $type, $page, $result, $latency);
+        $item = $this->cache->getItem($key);
+        $item->set($result);
+        $item->expiresAfter(300);
+        $this->cache->save($item);
+        return $result;
+    }
 
-            return $result;
-        });
+    /** @return array<string, mixed> */
+    private function pendingCachedResult(string $type, int $page, ErpConnection $connection): array
+    {
+        $remote = $connection->getConnectionMethod() !== ErpConnection::METHOD_DATABASE;
+        $binding = $remote ? \App\Service\RemoteFormCatalog::binding($connection, $type) : ('products' === $type ? $this->productBinding($connection) : $this->partyBinding($connection, $type));
+        return array_replace($this->emptyCachedResult($type), [
+            'configured' => $remote ? !empty($binding['mapping']) : !empty($binding['table']),
+            'sourceTable' => $remote ? $connection->getConnectionMethod() : ($binding['table'] ?? ''),
+            'page' => $page,
+            'perPage' => 10,
+            'pageCount' => 1,
+            'pending' => true,
+            'needsRefresh' => true,
+        ]);
     }
 
     /** @return array<string, mixed> */
     private function withWriteLinks(array $result, string $type, ErpConnection $connection): array
     {
         $aliases = match ($type) {
+            'services'=>['company'=>'CodEmp','service_code'=>'CodSer','service_name'=>'DesSer','unit'=>'UniMed'],
             'products' => ['company'=>'CodEmp','product_code'=>'CodPro','product_name'=>'DesPro','unit'=>'UniMed','ncm'=>'Ncm','origin_code'=>'CodOri','family'=>'CodFam','cst_pis'=>'CstPis','cst_cofins'=>'CstCofins','cst_icms'=>'CstIcms'],
             'customers' => ['company'=>'CodEmp','customer_code'=>'CodCli','name'=>'NomCli','document'=>'CgcCpf','state_registration'=>'InsEst','email'=>'EmlCli'],
-            default => [($type==='suppliers'?'supplier_code':'carrier_code')=>'Code','name'=>'Name','document'=>'Document','state_registration'=>'StateRegistration','email'=>'Email','phone'=>'Phone'],
+            default => ['company'=>'CodEmp',($type==='suppliers'?'supplier_code':'carrier_code')=>'Code','name'=>'Name','document'=>'Document','state_registration'=>'StateRegistration','email'=>'Email','phone'=>'Phone'],
         };
-        $key = match($type) {'products'=>'products','customers'=>'customers',default=>'parties'};
+        $key = match($type) {'products'=>'products','services'=>'services','customers'=>'customers',default=>'parties'};
+        $aliases['status']='Status';
         $binding = $this->partyBinding($connection,$type);
         $settings = $connection->getSettingsForMethod($connection->getConnectionMethod() ?? '');
         $write = $settings['write_bindings'][$type]['update'] ?? [];
         foreach ($result[$key] ?? [] as $i=>$record) {
+            $result[$key][$i]['StatusLabel']=match(strtoupper((string)($record['Status']??''))){'A'=>'Ativo','I'=>'Inativo',default=>(string)($record['Status']??'Não informado')};
             $data=[];$keys=[];
             foreach ($aliases as $field=>$alias) if (array_key_exists($alias,$record)) $data[$field]=$record[$alias];
             foreach ($record as $alias=>$value) if (str_starts_with($alias,'X_')) $data[substr($alias,2)]=$value;
             foreach (explode(',',$write['key_columns']??'') as $destination) {
                 $destination=trim($destination);if($destination==='')continue;
-                foreach ($binding['mapping']??[] as $field=>$source) if (strcasecmp($destination,$source)===0 && isset($data[$field])) $keys[$destination]=$data[$field];
+                foreach ($write['mapping']??[] as $field=>$target) if (strcasecmp($destination,$target)===0 && isset($data[$field])) $keys[$destination]=$data[$field];
+                if (!isset($keys[$destination])) foreach ($binding['mapping']??[] as $field=>$source) if (strcasecmp($destination,$source)===0 && isset($data[$field])) $keys[$destination]=$data[$field];
             }
-            $result[$key][$i]['_writeUrl']=$this->generateUrl('united_write',['form'=>$type,'method'=>$connection->getConnectionMethod()??'database','data'=>$data,'keys'=>$keys]);
+            $result[$key][$i]['_writeUrl']=$this->generateUrl('kflow_write',['form'=>$type,'method'=>$connection->getConnectionMethod()??'database','data'=>$data,'keys'=>$keys]);
         }
         return $result;
     }
 
     private function emptyCachedResult(string $type): array
     {
+        if ('services' === $type) return ['recordCount'=>0,'services'=>[]];
         if ('products' === $type) {
             return ['recordCount' => 0, 'products' => []];
         }

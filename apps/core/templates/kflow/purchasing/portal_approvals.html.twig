@@ -1,0 +1,80 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Aprovações{% endblock %}
+{% block page_title %}Aprovações{% endblock %}
+{% block stylesheets %}{{ parent() }}<link rel="stylesheet" href="/levels.css?v={{ kflow_release().build }}">{% endblock %}
+{% block javascripts %}{{ parent() }}<script defer src="/levels.js?v={{ kflow_release().build }}"></script>{% endblock %}
+{% block main %}
+{% set pending=tab=='pending' %}
+{% set url='kflow_portal_approvals' %}
+{% set filters={kind:kind,tab:tab,q:q} %}
+<section class="kflow-page-heading">
+<div><span class="kflow-eyebrow">SUPRIMENTOS · {{ kflow_active_company().name }}</span>
+<h1>Aprovações</h1><p>Confira os itens antes de decidir. A última aprovação libera o envio ao ERP.</p></div>
+<div class="ap-actions">
+{% if kflow_govern() %}<a href="{{ path('kflow_approval_levels') }}" class="btn btn-outline-primary">Níveis e alçadas</a>{% endif %}
+{% if kflow_can('approval') %}<a href="{{ path('kflow_approvals',{local:1}) }}" class="btn btn-outline-primary">Análise de compras</a>{% endif %}
+</div></section>
+<nav class="ap-tabs" aria-label="Situação">
+{% if kflow_can('finance_approve') %}<a href="{{ path('kflow_payable_approvals') }}">Financeiro</a>{% endif %}
+{% if kflow_can('dashboard') %}<a href="{{ path('kflow_dashboard') }}">Painel de gestão</a>{% endif %}
+{% for key,label in {pending:'Para aprovar',history:'Minhas decisões'} %}
+<a href="{{ path(url,filters|merge({tab:key})) }}" {% if tab==key %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}</nav>
+<section class="kflow-surface ap-list">
+<form class="ap-search" method="get">
+<input type="hidden" name="tab" value="{{ tab }}">
+<label>Origem e tipo<select name="kind" class="form-select">
+{% for key,label in {all:'Todos os documentos',needs:'Origem em Necessidade',requisitions:'Requisições',requests:'Solicitações','purchase-orders':'Ordens de compra'} %}
+<option value="{{ key }}" {{ key==kind?'selected' }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Pesquisar<input class="form-control" type="search" maxlength="90" name="q" value="{{ q }}" placeholder="Número, solicitante, produto ou serviço"></label>
+<button class="btn btn-primary">Buscar</button><a class="btn btn-outline-primary" href="{{ path(url,{tab:tab}) }}">Limpar</a>
+</form>
+<p class="ap-meta">{{ total }} {{ pending?'pendência(s)':'decisão(ões)' }}{% if total %} · Exibindo {{ 1+(page-1)*20 }} a {{ (page-1)*20+rows|length }}{% endif %}</p>
+{% set csrf=csrf_token(token) %}
+{% if pending and rows %}
+<form id="ap-batch" class="ap-batch" method="post" data-batch>
+    <input type="hidden" name="_token" value="{{ csrf }}">
+    <label><input type="checkbox" data-all> Esta página</label>
+    <strong data-count aria-live="polite">0 selecionados</strong>
+    <input type="text" name="reason" class="form-control" maxlength="500" placeholder="Motivo para recusar" aria-label="Motivo da recusa em lote">
+    <button name="decision" value="approved" class="btn btn-primary">Aprovar seleção</button>
+    <button name="decision" value="rejected" class="btn btn-outline-danger">Recusar seleção</button>
+</form>
+{% endif %}
+{% for row in rows %}
+{% set d=row.payload %}{% set a=row.approval %}
+{% set title=row.kind=='requests'?'Solicitação':(row.kind=='purchase-orders'?'Ordem de compra':'Requisição') %}
+<div class="ap-line">
+{% if pending and not a.invalid %}
+<input type="checkbox" class="ap-check" name="ids[]" value="{{ row.id }}" form="ap-batch" data-check aria-label="Selecionar documento {{ row.id }}">
+<input type="hidden" form="ap-batch" name="versions[{{ row.id }}]" value="{{ a.revision }}">
+<input type="hidden" form="ap-batch" name="steps[{{ row.id }}]" value="{{ a.token }}">
+{% endif %}
+<details class="ap-entry" id="approval-{{ row.id }}{{ pending?'':'-'~loop.index }}">
+<summary>
+<span><small>{{ d.company_code|default("") }} {{ c.company.organization.name|default(c.company.name) }} · {{ d.branch_code|default(c.company.branchCode) }} {{ c.company.name }}</small><strong>{% if row.erp_number %}ERP {{ row.erp_number|upper }} · {% endif %}{{ title }} #{{ row.id }}</strong><small>{{ d._product_need_id|default(0)?'Necessidade #'~d._product_need_id:title }} · {{ row.created_at|date('d/m/Y') }}</small></span>
+<span><b>{{ d.items[0].code|default('') }} {{ pending?d.product|default('Itens do documento'):row.event.product|default(d.product|default('Documento'),true) }}</b><small>{{ d.requester|default(row.username,true) }} · {{ row.username }}</small></span>
+<strong>R$ {{ (pending?d.estimated_total|default(0):row.event.amount|default(d.estimated_total|default(0)))|number_format(2,',','.') }}</strong>
+{% if pending %}<span class="ap-pill">Nível {{ a.level }} de {{ a.count }}</span>
+{% else %}<span><b class="{{ row.action ends with 'rejected'?'text-danger':'text-success' }}">{{ row.action ends with 'rejected'?'Recusado':'Aprovado' }} · Nível {{ row.event.level|default(1) }}</b><small>{{ row.decided_at|date('d/m/Y H:i','America/Sao_Paulo') }}</small></span>{% endif %}
+</summary>
+<div class="ap-body">
+{% if not pending %}<p>{{ row.event.reason|default('') }}</p>{% if row.event.revision|default('')!=a.revision %}<p>Decisão de versão anterior. Abaixo estão os dados atuais.</p>{% endif %}{% endif %}
+<p>{{ d.notes|default('') }}</p>
+{% for item in d.items|default([]) %}<div class="ap-item"><span>{{ item.code|default('') }} {{ item.derivation|default('') }} · {{ item.description|default('') }}</span><b>{{ item.quantity }} {{ item.unit|default('') }} × R$ {{ item.estimated_unit_price|default(0)|number_format(2,',','.') }}</b></div>{% endfor %}
+<div class="ap-actions"><a href="{{ path('kflow_document',{id:row.id}) }}">Abrir documento completo</a></div>
+{% if pending and a.invalid %}<p class="alert alert-warning">A versão mudou. O solicitante precisa revisar e reenviar para aprovação.</p>
+{% elseif pending %}
+<form method="post" class="ap-actions" data-decision>
+    <input type="hidden" name="_token" value="{{ csrf }}"><input type="hidden" name="one" value="{{ row.id }}">
+    <input type="hidden" name="versions[{{ row.id }}]" value="{{ a.revision }}"><input type="hidden" name="steps[{{ row.id }}]" value="{{ a.token }}">
+    <input class="form-control" name="reason" required maxlength="500" placeholder="Motivo para recusar" aria-label="Motivo da recusa">
+    <button name="decision" value="approved" formnovalidate class="btn btn-primary">{{ a.level==a.count?'Aprovar':'Aprovar e avançar' }}</button>
+    <button name="decision" value="rejected" class="btn btn-outline-danger">Recusar</button>
+</form>
+{% endif %}
+</div></details></div>
+{% else %}<p class="text-center py-4">{{ q or kind!='all'?'Nenhum resultado para esses filtros.':(pending?'Nenhuma pendência para você nesta filial.':'Nenhuma decisão registrada nesta filial.') }}</p>{% endfor %}
+{% if total>20 %}{{ include('components/_numbered_pages.html.twig', {current: page, last: (total / 20)|round(0,'ceil'), target: url, params: filters, label: 'Aprovações', hint: '', known: true}, with_context: false) }}{% endif %}
+</section>
+{% endblock %}

@@ -6,7 +6,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use PHPUnit\Framework\TestCase;
 final class LookupRelationshipTest extends TestCase
 {
-    private function catalog(): LookupCatalog { $cipher=new ConnectionSecretCipher('test');$schema=new DatabaseSchemaInspector($cipher);return new LookupCatalog($schema,new ProcessGateway($schema,$cipher,new MockHttpClient())); }
+    private function catalog(): LookupCatalog { $cipher=new ConnectionSecretCipher('test');$schema=new DatabaseSchemaInspector($cipher);return new LookupCatalog($schema,new ProcessGateway($schema,$cipher,new \App\Service\WebServiceTransport(),new MockHttpClient())); }
     public function testBothDocumentsFollowTheSameProductMappingForEveryMethod(): void
     {
         foreach(['database','api','webservice'] as $method){
@@ -25,5 +25,11 @@ final class LookupRelationshipTest extends TestCase
         self::assertSame([],LookupCatalog::productMapping($s,'api','form-client'));
         $s=['deleted_forms'=>['products'],'form_mappings'=>['products'=>['product_code'=>'id']]];
         self::assertSame([],LookupCatalog::productMapping($s,'webservice','products'));
+    }
+    public function testServiceCatalogMappingRemainsSeparatedFromProducts(): void
+    {
+        $settings=['bindings'=>['services'=>['table'=>'service_catalog','mapping'=>['service_code'=>'cod','service_name'=>'name','company'=>'company']]]];
+        self::assertSame('cod',LookupCatalog::catalogMapping($settings,'database','services','services')['service_code']);
+        self::assertSame([],LookupCatalog::catalogMapping($settings,'database','services','products'));
     }
 }

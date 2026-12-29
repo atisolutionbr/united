@@ -1,0 +1,105 @@
+<h1 id="decisoes-arquiteturais-e-evolucao">11. Decisões arquiteturais e evolução</h1>
+<h2 id="como-usar-este-capitulo">Como usar este capítulo</h2>
+<p>Estas decisões explicam por que o sistema tem sua forma atual. Uma mudança pode substituí-las, mas deve registrar motivação, impacto, migração, segurança, observabilidade e estratégia de reversão.</p>
+<h2 id="da-01-monolito-modular-symfony">DA-01: monólito modular Symfony</h2>
+<p><strong>Decisão:</strong> manter interface, regras e persistência em uma aplicação Symfony implantável como unidade.</p>
+<p><strong>Motivo:</strong> reduz operação distribuída prematura, mantém transações locais e facilita evolução de uma equipe pequena. Controllers devem permanecer finos e módulos devem se separar por serviços, templates, permissões e tabelas.</p>
+<p><strong>Sinal para rever:</strong> equipes independentes, escalabilidade muito diferente entre módulos ou necessidade comprovada de isolamento de falhas. Separar antes disso aumentaria latência, contratos e custo operacional.</p>
+<h2 id="da-02-postgresql-interno-separado-dos-erps">DA-02: PostgreSQL interno separado dos ERPs</h2>
+<p><strong>Decisão:</strong> identidade, configuração, auditoria, workflows, snapshots e compras pertencem ao PostgreSQL United Ati. Dados mestres externos permanecem no ERP.</p>
+<p><strong>Consequência:</strong> toda integração precisa declarar origem da verdade. Backup KFlow não substitui backup do ERP. Nunca usar banco do cliente como banco interno nem criar dependência de Docker no ambiente do cliente.</p>
+<h2 id="da-03-conexao-direta-a-endpoints-externos">DA-03: conexão direta a endpoints externos</h2>
+<p><strong>Decisão:</strong> o container PHP conecta diretamente ao IP/DNS do banco, API ou WebService. Docker apenas hospeda a aplicação.</p>
+<p><strong>Consequência:</strong> a rede deve permitir saída da VPS até o cliente por VPN, allowlist ou rota segura. <code>host.docker.internal</code> serve apenas a topologias específicas e não pode ser salvo como solução universal.</p>
+<h2 id="da-04-multiplos-perfis-preservados-por-erp">DA-04: múltiplos perfis preservados por ERP</h2>
+<p><strong>Decisão:</strong> BD, API e WebService coexistem em <code>connection_settings.profiles</code>; um método é ativo por vez.</p>
+<p><strong>Consequência:</strong> editar ou selecionar outro método não apaga credenciais, forms ou mappings anteriores. Serviços de normalização devem preservar chaves que não possuem.</p>
+<h2 id="da-05-html-no-servidor-e-melhoria-progressiva">DA-05: HTML no servidor e melhoria progressiva</h2>
+<p><strong>Decisão:</strong> conteúdo essencial chega em HTML Twig. JavaScript adiciona busca, drag, seleção e atualização pontual.</p>
+<p><strong>Consequência:</strong> telas devem ser visíveis na primeira abertura e continuar compreensíveis quando uma melhoria JS falha. A aplicação não depende de uma SPA nem duplica autorização no browser.</p>
+<h2 id="da-06-seguranca-por-escopo-no-servidor">DA-06: segurança por escopo no servidor</h2>
+<p><strong>Decisão:</strong> role, membership, permissão de menu, empresa e ERP são resolvidos em cada fluxo sensível.</p>
+<p><strong>Consequência:</strong> ocultar menu é apenas apresentação. Toda rota valida acesso direto. IDs do cliente não substituem consulta escopada. O administrador mantém acesso integral, mas não fica fora da auditoria.</p>
+<h2 id="da-07-segredos-cifrados-e-nao-retornaveis">DA-07: segredos cifrados e não retornáveis</h2>
+<p><strong>Decisão:</strong> credenciais ERP são cifradas com chave derivada do <code>APP_SECRET</code>; a UI mostra somente estado configurado.</p>
+<p><strong>Consequência:</strong> <code>APP_SECRET</code> é patrimônio de recuperação. Rotação exige recifrar dados. Dumps, logs e diagnósticos não devem expor plaintext.</p>
+<h2 id="da-08-escrita-externa-em-duas-fases">DA-08: escrita externa em duas fases</h2>
+<p><strong>Decisão:</strong> primeiro criar uma intenção em revisão; depois confirmar envio. Configuração e chave são capturadas, e a idempotência é explícita.</p>
+<p><strong>Consequência:</strong> timeout vira <code>unconfirmed</code>, não retry automático. Alteração do binding invalida revisão antiga. Essa decisão reduz duplicidade em sistemas que não oferecem transação distribuída.</p>
+<h2 id="da-09-processos-como-maquinas-de-estado-explicitas">DA-09: processos como máquinas de estado explícitas</h2>
+<p><strong>Decisão:</strong> cadastro e compras avançam somente por transições validadas em serviços de domínio.</p>
+<p><strong>Consequência:</strong> não atualizar <code>state</code> JSON manualmente. Novos estados exigem compatibilidade de leitura, autorização, UI, auditoria, testes e migração dos processos abertos.</p>
+<h2 id="da-10-propostas-lacradas">DA-10: propostas lacradas</h2>
+<p><strong>Decisão:</strong> compradores sabem quem respondeu, mas valores permanecem ocultos até todos os fornecedores convidados enviarem proposta.</p>
+<p><strong>Consequência:</strong> <code>visibleState</code> mascara bids parciais. APIs ou relatórios novos devem aplicar a mesma regra; acessar JSON diretamente pode quebrar confidencialidade.</p>
+<h2 id="da-11-snapshot-para-continuidade-nao-para-verdade">DA-11: snapshot para continuidade, não para verdade</h2>
+<p><strong>Decisão:</strong> consultas externas podem servir o último resultado válido acompanhado de data e aviso.</p>
+<p><strong>Consequência:</strong> indisponibilidade não apaga a tela nem vira zero. Ações de escrita e decisões críticas devem considerar atualidade e nunca usar snapshot como confirmação externa.</p>
+<h2 id="da-12-pwa-online-first">DA-12: PWA online-first</h2>
+<p><strong>Decisão:</strong> PWA instalável, com cache de assets estáticos, sem cache de navegação ou dados autenticados.</p>
+<p><strong>Consequência:</strong> reduz risco de exibir dados empresariais antigos/offline. Funcionalidade offline real exigirá armazenamento cifrado, política de sincronização, expiração, conflito e revogação.</p>
+<h2 id="da-13-desempenho-com-limites-curtos-e-medicao">DA-13: desempenho com limites curtos e medição</h2>
+<p><strong>Decisão:</strong> conexões externas usam timeouts curtos, cooldown de falha, cache de metadados e snapshots. PHP usa OPcache sem validação por requisição e o deploy recarrega FPM.</p>
+<p><strong>Consequência:</strong> mudança de código sem recarga pode manter bytecode antigo. Timeout maior não é otimização. Toda tela deve evitar chamadas externas repetidas e consultas N+1.</p>
+<p>Orçamento de referência do runtime interno:</p>
+<table>
+<thead>
+<tr>
+<th>Operação</th>
+<th>Meta</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Navegação sem ERP</td>
+<td>abaixo de 300 ms no servidor</td>
+</tr>
+<tr>
+<td>Tela com snapshot</td>
+<td>abaixo de 500 ms no servidor</td>
+</tr>
+<tr>
+<td>Teste de conexão</td>
+<td>falhar em poucos segundos, não minutos</td>
+</tr>
+<tr>
+<td>Busca incremental</td>
+<td>debounce, cancelamento e resposta paginada</td>
+</tr>
+<tr>
+<td>Página de lista</td>
+<td>no máximo 15 itens quando definido pelo módulo</td>
+</tr>
+</tbody>
+</table>
+<h2 id="da-14-publicacao-por-artefato-validado">DA-14: publicação por artefato validado</h2>
+<p><strong>Decisão:</strong> compilar e validar uma cópia isolada, fazer backup, aplicar migration e sincronizar preservando <code>.env</code>, uploads e volumes.</p>
+<p><strong>Consequência:</strong> checkout, vendor, schema, assets e cache formam uma release. Publicar apenas parte produz erros difíceis de reproduzir. A VPS compartilhada não deve receber <code>docker compose down</code>, troca de DNS ou reinício global.</p>
+<h2 id="dividas-tecnicas-priorizadas">Dívidas técnicas priorizadas</h2>
+<ol>
+<li>Reduzir responsabilidades de <code>KFlowController</code> em controladores por domínio.</li>
+<li>Alinhar <code>composer.json</code> e lock sem atualização ampla não controlada.</li>
+<li>Corrigir os dois templates legados de blog que dependem de filtro ausente.</li>
+<li>Formalizar ACL por conexão ERP se o produto exigir restrição além da empresa.</li>
+<li>Homologar e instalar drivers adicionais antes de anunciá-los como funcionais.</li>
+<li>Criar métricas persistentes de latência, cache hit, erro externo e fila de reconciliação.</li>
+<li>Adicionar testes E2E reais de navegador para menus, layout e formulários.</li>
+<li>Criar processo administrativo para reconciliar <code>unconfirmed</code> sem edição direta.</li>
+<li>Definir retenção, exportação e imutabilidade legal da auditoria.</li>
+<li>Generalizar scripts de release sem perder as proteções específicas da VPS compartilhada.</li>
+</ol>
+<h2 id="template-para-nova-decisao">Template para nova decisão</h2>
+<pre><code class="language-text">ID e título:
+Data e responsáveis:
+Contexto/problema:
+Decisão:
+Alternativas consideradas:
+Consequências positivas:
+Riscos e custos:
+Migração/compatibilidade:
+Segurança e privacidade:
+Desempenho e observabilidade:
+Teste e critério de aceite:
+Reversão:
+</code></pre>
+<p>Uma decisão só deve ser marcada como substituída quando o código, os dados, a operação e esta documentação refletirem a nova realidade.</p>

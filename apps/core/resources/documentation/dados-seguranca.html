@@ -1,0 +1,198 @@
+<h1 id="dados-empresas-e-seguranca">2. Dados, empresas e segurança</h1>
+<h2 id="acesso-a-documentacao-interna">Acesso à documentação interna</h2>
+<p>O manual técnico embarcado é deliberadamente restrito ao usuário reservado
+<code>Kadmin</code>. A interface consulta <code>KFlowAccess::isKAdmin()</code> para não renderizar o
+submenu e o <code>DocumentationController</code> repete a autorização no servidor. Assim,
+um administrador comum não obtém acesso mesmo conhecendo a URL direta.</p>
+<h2 id="modelo-principal">Modelo principal</h2>
+<pre><code class="language-text">app_user 1 --- N company_membership N --- 1 company
+company 1 --- N erp_connection
+erp_connection 1 --- N erp_connection_log
+erp_connection 1 --- N kflow_process_binding
+erp_connection 1 --- N kflow_document 1 --- N kflow_process_audit
+erp_connection 1 --- N kflow_connection_revision
+erp_connection 1 --- N kflow_erp_write
+erp_connection 1 --- N kflow_erp_snapshot
+erp_connection 1 --- N kflow_procurement
+kflow_procurement 1 --- N kflow_procurement_file
+kflow_procurement 1 --- N kflow_quote_invitation
+kflow_company_group 1 --- N kflow_company_group_member N --- 1 company
+</code></pre>
+<p>O diagrama expressa relações lógicas. Nem todas são protegidas por FK: por exemplo, o histórico de revisão guarda <code>connection_id</code> sem FK para preservar os registros. Conferir as migrations antes de excluir dados.</p>
+<table>
+<thead>
+<tr>
+<th>Tabela</th>
+<th>Dados e finalidade</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>app_user</code></td>
+<td>Identidade, username único, e-mail, nome, hash de senha e roles</td>
+</tr>
+<tr>
+<td><code>company</code></td>
+<td>Nome, razão social, documento, holding textual, ativo e datas</td>
+</tr>
+<tr>
+<td><code>company_membership</code></td>
+<td>Empresa, usuário, origem platform/erp, identificação externa, permissões e ativo; par empresa/usuário único</td>
+</tr>
+<tr>
+<td><code>erp_connection</code></td>
+<td>Empresa, ERP, ativo, método escolhido, configurações JSON, mapeamento legado, versão e datas</td>
+</tr>
+<tr>
+<td><code>erp_connection_log</code></td>
+<td>Histórico de operações da integração especializada, resultado e duração</td>
+</tr>
+<tr>
+<td><code>kflow_process_binding</code></td>
+<td>Conexão, categoria de processo, rótulo e contrato JSON; combinação conexão/processo/rótulo única</td>
+</tr>
+<tr>
+<td><code>kflow_document</code></td>
+<td>Tipo requests/requisitions, autor, payload, etapa, estado de envio, recibo e chave de requisição única</td>
+</tr>
+<tr>
+<td><code>kflow_process_audit</code></td>
+<td>Conexão, documento quando aplicável, autor, ação, detalhes e data</td>
+</tr>
+<tr>
+<td><code>kflow_connection_revision</code></td>
+<td>Snapshot JSONB de conexão antes de mudanças relevantes</td>
+</tr>
+<tr>
+<td><code>kflow_erp_write</code></td>
+<td>Autor, formulário, configuração capturada, campos, chave completa, estado e recibo de gravação</td>
+</tr>
+<tr>
+<td><code>kflow_erp_snapshot</code></td>
+<td>Último resultado válido por conexão, conjunto e página, com latência e erro da tentativa mais recente</td>
+</tr>
+<tr>
+<td><code>kflow_procurement</code></td>
+<td>Estado versionado do processo operacional de compras vinculado a um documento</td>
+</tr>
+<tr>
+<td><code>kflow_procurement_supplier</code></td>
+<td>Fornecedores por conexão, categoria, nota, e-mail e situação</td>
+</tr>
+<tr>
+<td><code>kflow_procurement_file</code></td>
+<td>Metadados de anexos privados; o conteúdo permanece em <code>var/procurement-files</code></td>
+</tr>
+<tr>
+<td><code>kflow_quote_invitation</code></td>
+<td>Convites de cotação com hash, token cifrado, validade e datas de envio/resposta</td>
+</tr>
+<tr>
+<td><code>kflow_supplier_review</code></td>
+<td>Avaliações de fornecedor com nota decimal, comentário, ator e data</td>
+</tr>
+<tr>
+<td><code>kflow_company_group</code> / <code>kflow_company_group_member</code></td>
+<td>Grupo corporativo e associação exclusiva de cada empresa a um grupo</td>
+</tr>
+</tbody>
+</table>
+<h2 id="holding-e-multiempresa">Holding e multiempresa</h2>
+<p>O agrupamento operacional é persistido em <code>kflow_company_group</code> e <code>kflow_company_group_member</code>. Cada empresa pode pertencer a no máximo um grupo pela chave primária em <code>company_id</code>. O campo legado <code>company.holding_name</code> continua existindo para compatibilidade, mas não deve ser usado como fonte autoritativa de associação. Um responsável por várias empresas recebe vários <code>CompanyMembership</code>. Não há isolamento físico de banco por CNPJ: o escopo é aplicado pela aplicação.</p>
+<p><code>KFlowAccess</code> resolve a empresa da sessão <code>kflow_company_id</code>. Para administradores, retorna uma empresa ativa selecionada ou a primeira ativa. Para usuários comuns, usa vínculos ativos. O código não implementa uma política universal de exigir seleção explícita da empresa quando há mais de uma.</p>
+<p>O ERP selecionado usa <code>kflow_selected_erp</code>. Com uma única conexão ativa, a seleção é automática; com múltiplas, depende de seleção válida. <code>availableErps</code> lista as conexões ativas da empresa, sem uma ACL por ERP separada por usuário. <strong>Permissão individual por ERP é uma lacuna em relação ao requisito original</strong>, não uma garantia desta versão.</p>
+<h2 id="matriz-de-acesso">Matriz de acesso</h2>
+<table>
+<thead>
+<tr>
+<th>Ação</th>
+<th>Administrador (<code>ROLE_ADMIN</code>)</th>
+<th>Usuário da plataforma</th>
+<th>Usuário de origem ERP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Empresas e usuários</td>
+<td>Acesso administrativo</td>
+<td>Não</td>
+<td>Não</td>
+</tr>
+<tr>
+<td>Documentação</td>
+<td>Acesso administrativo na versão local documentada</td>
+<td>Não</td>
+<td>Não</td>
+</tr>
+<tr>
+<td>Visão geral e cadastros</td>
+<td>Permitido pelo serviço central</td>
+<td>Conforme menu no vínculo da empresa</td>
+<td>Conforme menu no vínculo da empresa</td>
+</tr>
+<tr>
+<td>Conectar ERP</td>
+<td>Permitido</td>
+<td>Requer <code>connections</code></td>
+<td>Negado explicitamente por <code>KFlowAccess::can</code></td>
+</tr>
+<tr>
+<td>Requisição, solicitação e aprovação</td>
+<td>Permitido</td>
+<td>Conforme menu</td>
+<td>Conforme menu</td>
+</tr>
+<tr>
+<td>Operar outra empresa</td>
+<td>Empresas disponíveis ao administrador</td>
+<td>Somente vínculo ativo</td>
+<td>Somente vínculo ativo</td>
+</tr>
+</tbody>
+</table>
+<p>Os identificadores de menus centrais são <code>dashboard</code>, <code>products</code>, <code>clients</code>, <code>suppliers</code>, <code>carriers</code>, <code>requisition</code>, <code>solicitation</code>, <code>approval</code> e <code>connections</code>.</p>
+<p>O nome Kadmin não concede privilégio por si só: a verificação é <code>ROLE_ADMIN</code>. A implementação de <code>saveUser</code> atribui <code>ROLE_USER</code> ao usuário salvo. Não usar esse fluxo para reeditar a conta administrativa sem revisar a proteção contra rebaixamento. A promessa de acesso administrativo permanente exige teste explícito de regressão, não apenas ocultar opções na interface.</p>
+<h2 id="estrutura-de-configuracoes-erp">Estrutura de configurações ERP</h2>
+<p>Exemplo didático, sem endpoints ou segredos reais:</p>
+<pre><code class="language-json">{
+  &quot;profiles&quot;: {
+    &quot;database&quot;: {
+      &quot;driver&quot;: &quot;sqlserver&quot;,
+      &quot;host&quot;: &quot;erp.exemplo.invalid&quot;,
+      &quot;port&quot;: &quot;1433&quot;,
+      &quot;database&quot;: &quot;ERP_HOMOLOGACAO&quot;,
+      &quot;username&quot;: &quot;integracao_leitura&quot;,
+      &quot;password_encrypted&quot;: &quot;&lt;valor protegido&gt;&quot;,
+      &quot;bindings&quot;: {
+        &quot;products&quot;: {
+          &quot;table&quot;: &quot;dbo.Produtos&quot;,
+          &quot;mapping&quot;: {&quot;product_code&quot;: &quot;Codigo&quot;, &quot;product_name&quot;: &quot;Descricao&quot;}
+        }
+      }
+    },
+    &quot;api&quot;: {},
+    &quot;webservice&quot;: {}
+  }
+}
+</code></pre>
+<p>As chaves adicionais incluem <code>form_catalog</code>, <code>primary_forms</code>, <code>deleted_forms</code>, <code>form_mappings</code>, <code>form_queries</code>, <code>form_services</code>, <code>custom_fields</code>, <code>hidden_fields</code>, <code>lookup_sources</code>, <code>write_bindings</code> e <code>webservices</code>. A presença depende do método e da configuração.</p>
+<p><code>ErpConnection::getSettingsForMethod</code> lê o perfil e aceita configurações antigas sem <code>profiles</code> quando correspondem ao método ativo. <code>setSettingsForMethod</code> preserva os outros métodos. Não substituir todo o JSON por um formulário parcial.</p>
+<p><code>FormBindingRegistry::resolve</code> prioriza o formulário principal configurado, considera um único formulário adicional compatível e mantém fallback do vínculo legado de Produtos. Vários candidatos não devem ser escolhidos arbitrariamente. Excluir um formulário remove seus mapas/configurações relacionados, não a tabela no ERP.</p>
+<h2 id="protecao-de-credenciais">Proteção de credenciais</h2>
+<ul>
+<li>Login da plataforma usa hash de senha; senha não deve ser recuperável.</li>
+<li><code>ConnectionSecretCipher</code> usa AES-256-GCM, IV aleatório de 12 bytes e tag de 16 bytes. A chave deriva de SHA-256 de <code>APP_SECRET</code>.</li>
+<li>Formato persistido: prefixo <code>KFLOW_GCM_V1:</code> seguido de payload Base64.</li>
+<li>Preservar <code>APP_SECRET</code> em migrações e restaurações. Trocar apenas o segredo pode tornar as credenciais ERP ilegíveis.</li>
+<li>Campos de senha vazios na edição são tratados pelos fluxos de configuração como manutenção da credencial existente; conferir o método antes de salvar.</li>
+<li>Importação de usuários aceita hashes PHP compatíveis ou senha de origem em texto convertida em hash. Formatos incompatíveis exigem senha manual de pelo menos oito caracteres, conforme <code>ErpUserPassword</code>.</li>
+<li>Isso é provisionamento de contas, não SSO automático nem sincronização contínua da senha do ERP.</li>
+</ul>
+<h2 id="sessao-autorizacao-e-acoes">Sessão, autorização e ações</h2>
+<p>O firewall <code>main</code> usa provedor Doctrine, formulário de login com CSRF e remember-me. A sessão se chama <code>KFLOW360SESSION</code>, com HttpOnly e SameSite Lax configurados. A proteção Secure e os cabeçalhos de proxy devem ser conferidos no ambiente HTTPS.</p>
+<p>Ocultar menu não substitui autorização de rota. Rotas administrativas e operações devem validar permissões no servidor e limitar consulta/alteração à conexão da empresa ativa. Revisões de gravação também restringem o registro ao autor.</p>
+<p>Os tokens de seleção de aprovação expiram em 900 segundos, são consumidos na decisão e vinculam conexão, configuração e chave. As listas de pesquisa também usam tokens de escolha e conferem o contrato de origem. A proteção reduz repetição e manipulação, mas não transforma dois sistemas em uma transação distribuída.</p>
+<h2 id="concorrencia-auditoria-e-retencao">Concorrência, auditoria e retenção</h2>
+<p><code>erp_connection.version</code> fornece controle de versão ORM. A migration <code>Version20260914180000</code> cria trigger de histórico para mudanças em configurações, mapeamento ou método. Os snapshots podem conter credenciais cifradas e metadados sensíveis; proteger backup e acesso SQL.</p>
+<p>Transições de envio usam UPDATE condicional por estado. Etapas de documento usam UPDATE pela etapa anterior. Erro de comunicação após envio resulta em <code>unconfirmed</code>; não repetir automaticamente.</p>
+<p>Não foi identificada nesta documentação uma política completa de expurgo automático, retenção ou anonimização para todas as tabelas. Definir prazos com o responsável pelos dados e testar limpeza em homologação. Não usar fixtures, reset ou restauração de banco como “correção” de produção.</p>

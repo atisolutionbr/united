@@ -1,0 +1,6 @@
+<div class="mb-3 d-flex gap-2 flex-wrap">
+<button type="button" class="btn btn-danger" data-list-drafts>Carregar rascunho (<span data-draft-count>{{ context.drafts|length }}</span>)</button>
+<a class="btn btn-outline-primary" href="{{ lookupForm=='product-needs'?path('kflow_product_needs',{new:1}):path('kflow_documents',{kind:lookupForm,new:1}) }}">Novo sem rascunho</a></div>
+<dialog class="kf-sheet" id="draft-list"><button type="button" class="btn-close float-end" aria-label="Fechar" data-close-drafts></button>
+<h2>Meus rascunhos · {{ documentType }}</h2><p>Selecione uma versão para continuar. Salve primeiro as alterações em aberto.</p>
+<div data-draft-list>{% import 'kflow/purchasing/documents.html.twig' as docs %}{% for draft in context.drafts %}{{ docs.resume(draft,lookupForm) }}{% else %}<p data-empty-draft>Nenhum rascunho salvo nesta filial.</p>{% endfor %}</div></dialog>

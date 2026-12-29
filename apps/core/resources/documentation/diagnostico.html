@@ -1,0 +1,152 @@
+<h1 id="playbook-de-diagnostico-e-recuperacao">10. Playbook de diagnóstico e recuperação</h1>
+<h2 id="regra-de-ouro">Regra de ouro</h2>
+<p>Diagnosticar de fora para dentro: DNS/TLS, proxy, Nginx KFlow, PHP-FPM, Symfony, PostgreSQL interno e somente então ERP externo. Não reiniciar todos os serviços nem apagar volumes como primeira tentativa.</p>
+<h2 id="coleta-minima">Coleta mínima</h2>
+<p>Registrar horário, ambiente, usuário sem senha, empresa, ERP, rota, status HTTP, duração, mensagem visível, ação anterior e se o problema afeta todos ou apenas um contexto. Preservar request ID ou ID do registro quando existir.</p>
+<p>Comandos de leitura úteis no container correto:</p>
+<pre><code class="language-sh">php bin/console about
+php bin/console debug:router --env=prod
+php bin/console doctrine:migrations:status --env=prod --no-interaction
+php bin/console lint:container --env=prod
+php bin/console lint:twig templates/kflow templates/components templates/security --env=prod
+</code></pre>
+<p>Não executar <code>cache:clear</code>, migration ou restart antes de registrar o estado, salvo indisponibilidade crítica com procedimento aprovado.</p>
+<h2 id="site-nao-abre">Site não abre</h2>
+<ol>
+<li>Verificar se a URL e o domínio estão corretos.</li>
+<li>Testar <code>/login</code> e <code>/health</code> separadamente.</li>
+<li>Confirmar processo do proxy compartilhado sem reiniciá-lo.</li>
+<li>Confirmar container Nginx KFlow e porta de loopback.</li>
+<li>Confirmar PHP-FPM e conexão Nginx -&gt; <code>php:9000</code>.</li>
+<li>Verificar espaço em disco, memória e quantidade de processos.</li>
+</ol>
+<p><code>localhost:3000</code> depende do runtime local iniciado; não é um serviço do Windows por si só. Falha do Docker Desktop precisa ser corrigida antes de atribuir o erro ao Symfony.</p>
+<h2 id="erro-500-apos-login">Erro 500 após login</h2>
+<ol>
+<li>Reproduzir uma vez e capturar a exceção correspondente.</li>
+<li>Conferir se código, <code>vendor</code>, schema, assets e cache pertencem à mesma build.</li>
+<li>Executar lint de container e Twig.</li>
+<li>Conferir migrations pendentes.</li>
+<li>Validar permissões de <code>var/cache</code>, <code>var/log</code>, sessões e anexos.</li>
+<li>Se a assinatura de serviço mudou, reconstruir cache e recarregar somente PHP-FPM.</li>
+</ol>
+<p>Uma página de erro com link antigo para <code>/blog</code> indica template genérico legado; o link não identifica a causa.</p>
+<h2 id="tela-abre-vazia-e-aparece-apos-personalizar">Tela abre vazia e aparece após Personalizar</h2>
+<p>Inspecionar, nesta ordem:</p>
+<ol>
+<li>HTML inicial contém os cartões/linhas?</li>
+<li>CSS define <code>display</code>, grid ou altura a partir de classe não inicializada?</li>
+<li><code>localStorage</code> contém versão antiga de layout?</li>
+<li>JavaScript aplica visibilidade somente ao entrar/sair do modo de edição?</li>
+<li>Há exceção no console antes da hidratação?</li>
+</ol>
+<p>O servidor deve renderizar conteúdo visível por padrão. Personalização pode ocultar ou ordenar, nunca ser necessária para a primeira exibição.</p>
+<h2 id="banco-interno-indisponivel">Banco interno indisponível</h2>
+<p>Sintomas: login falha, todas as páginas 500, migrations não consultam ou sessão de usuário não carrega.</p>
+<p>Verificar container PostgreSQL exclusivo, healthcheck, <code>DATABASE_URL</code>, rede Docker e espaço. Não apontar a aplicação para o banco de outro produto. Não recriar volume nem executar <code>down -v</code> como reparo.</p>
+<h2 id="erp-externo-indisponivel">ERP externo indisponível</h2>
+<p>Sintomas: aplicação abre, mas cadastro mostra aviso, teste de conexão falha ou snapshot antigo aparece.</p>
+<ol>
+<li>Identificar método ativo: database, API ou webservice.</li>
+<li>Confirmar host externo, porta e ambiente salvos sem revelar segredo.</li>
+<li>Testar DNS e TCP a partir do container PHP, pois esse é o cliente real.</li>
+<li>Confirmar extensão/driver PHP.</li>
+<li>Validar autenticação e permissão mínima.</li>
+<li>Testar tabela/operação vinculada.</li>
+<li>Conferir firewall do cliente, NAT, VPN e allowlist do IP da VPS.</li>
+</ol>
+<p>O SQL Server Agent não é requisito para consultas SQL comuns. Se o acesso parece depender dele, investigar regra de rede, instância nomeada, SQL Browser, porta dinâmica ou rotina do cliente que altera disponibilidade; não codificar dependência artificial do Agent.</p>
+<h2 id="teste-conecta-mas-formulario-nao-lista-tabelas">Teste conecta, mas formulário não lista tabelas</h2>
+<ul>
+<li>Confirmar que salvar preservou a senha cifrada e o mesmo perfil.</li>
+<li>Comparar método ativo com a aba editada.</li>
+<li>Conferir schema e privilégios de catálogo.</li>
+<li>Invalidar apenas cache de metadados quando necessário.</li>
+<li>Verificar se o host usado no teste é o mesmo persistido.</li>
+<li>Conferir o erro normalizado e o código do driver no log protegido.</li>
+</ul>
+<h2 id="novo-formulario-substitui-o-anterior">Novo formulário substitui o anterior</h2>
+<p>Inspecionar <code>bindings</code>, <code>form_catalog</code> e <code>form_mappings</code>. A atualização deve alterar somente a chave do formulário atual. Procurar atribuições que recriem o array inteiro, normalização que descarte chaves desconhecidas ou input com nomes iguais. Restaurar por <code>kflow_connection_revision</code> apenas com análise e backup.</p>
+<h2 id="cadastro-aparece-e-some">Cadastro aparece e some</h2>
+<p>Distinguir três origens:</p>
+<ul>
+<li>Resposta inicial do servidor.</li>
+<li>Atualização assíncrona que substitui o bloco.</li>
+<li>Preferência local que oculta o componente.</li>
+</ul>
+<p>Verificar respostas fora de ordem, AbortController, chave de cache, versão de layout e service worker. Nunca mascarar erro externo retornando array vazio como sucesso.</p>
+<h2 id="escrita-erp-ficou-unconfirmed">Escrita ERP ficou <code>unconfirmed</code></h2>
+<p>Não clicar novamente nem alterar status manualmente. Pesquisar <code>request_key</code> no ERP, log de integração e auditoria. Se o ERP confirmou, registrar reconciliação por procedimento próprio. Se comprovadamente não recebeu, preparar nova intenção com nova revisão. O estado existe justamente para impedir duplicidade após timeout.</p>
+<h2 id="cotacao-nao-libera-valores">Cotação não libera valores</h2>
+<p>Conferir fornecedores convidados, convites expirados, <code>submitted_at</code> e chaves em <code>state.rfq.bids</code>. A regra libera somente quando todos os IDs convidados possuem proposta. Não remover fornecedor respondente diretamente do JSON. Corrigir convite ou encerrar por processo de negócio aprovado.</p>
+<h2 id="match-ou-pagamento-bloqueado">Match ou pagamento bloqueado</h2>
+<p>Verificar:</p>
+<ul>
+<li>Quantidade aceita acumulada versus solicitada.</li>
+<li>Ocorrências sem resolução.</li>
+<li>Total de faturas versus pedido e tolerância de 2%.</li>
+<li>Existência e situação do pagamento.</li>
+<li>Datas e duplicidade de número da fatura.</li>
+</ul>
+<p>O bloqueio é regra de domínio, não falha de interface.</p>
+<h2 id="documentacao-retorna-erro">Documentação retorna erro</h2>
+<p>Executar localmente <code>scripts/build-documentation.ps1</code>. Confirmar os HTMLs em <code>apps/core/resources/documentation</code>, incluí-los no pacote e testar <code>/kflow/documentation</code>. O inventário e o livro consolidado são gerados; não editá-los manualmente.</p>
+<h2 id="pwa-desatualizada">PWA desatualizada</h2>
+<ol>
+<li>Confirmar build exibida e <code>kflow-shell-vNN</code> no service worker.</li>
+<li>Verificar status de manifesto, ícones, JS e CSS.</li>
+<li>Fechar todas as janelas instaladas e reabrir.</li>
+<li>Inspecionar service worker ativo e caches antigos.</li>
+</ol>
+<p>Navegação não é cacheada. Conteúdo de negócio antigo deve ser investigado em cache de aplicação/snapshot, não no shell PWA.</p>
+<h2 id="lentidao">Lentidão</h2>
+<p>Separar a duração em:</p>
+<table>
+<thead>
+<tr>
+<th>Segmento</th>
+<th>Medição</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Browser -&gt; proxy</td>
+<td>TTFB público e TLS</td>
+</tr>
+<tr>
+<td>Nginx -&gt; PHP</td>
+<td>access log e slowlog</td>
+</tr>
+<tr>
+<td>Bootstrap Symfony</td>
+<td>profiler controlado ou cronômetro interno</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>duração e quantidade de queries</td>
+</tr>
+<tr>
+<td>ERP externo</td>
+<td>DNS, TCP, autenticação e consulta</td>
+</tr>
+<tr>
+<td>Renderização</td>
+<td>tamanho HTML, DOM, CSS e JavaScript</td>
+</tr>
+</tbody>
+</table>
+<p>O runtime atual limita TCP a 2 s, conexão a 3 s e consulta normalmente a 8 s. Repetição em várias partes da mesma página multiplica esses valores; reutilizar conexão por requisição, snapshot e consultas agregadas. Não aumentar timeout como primeira correção.</p>
+<h2 id="recuperacao-de-publicacao">Recuperação de publicação</h2>
+<p>Uma publicação deve possuir dump PostgreSQL, pacote da aplicação e vendor anterior. Para recuperar:</p>
+<ol>
+<li>Interromper novas escritas KFlow de forma controlada.</li>
+<li>Registrar build e falha.</li>
+<li>Restaurar código/vendor compatíveis.</li>
+<li>Avaliar schema: migrations irreversíveis impedem rollback cego.</li>
+<li>Restaurar banco somente quando necessário e com autorização.</li>
+<li>Aquecer cache, recarregar somente PHP-FPM KFlow e validar.</li>
+<li>Confirmar que serviços compartilhados não mudaram.</li>
+</ol>
+<p>Nunca restaurar banco local sobre produção nem trocar <code>APP_SECRET</code> durante recuperação.</p>
+<h2 id="criterio-de-encerramento">Critério de encerramento</h2>
+<p>Um incidente só está resolvido quando a causa foi identificada, a correção foi validada no cenário original, os dados permaneceram consistentes, não há erro novo nos logs, o desempenho foi medido e o procedimento foi documentado. “A página abriu” é evidência parcial.</p>

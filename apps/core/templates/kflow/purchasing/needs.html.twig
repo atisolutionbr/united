@@ -1,0 +1,21 @@
+{% extends 'kflow/purchasing/documents.html.twig' %}
+{% block main %}
+{{ parent() }}{% if not kflow_simple() %}
+<section class="kflow-surface mt-4" aria-labelledby="needs-history-title">
+    <h2 id="needs-history-title">Necessidades da filial · resumo e consulta</h2>
+    <a class="btn btn-outline-primary mb-3" href="{{ path('kflow_product_needs',{all:1}) }}#needs-history-title">Consulta · todos os períodos</a>
+    <form method="get" action="{{ path('kflow_product_needs') }}#needs-history-title" class="row g-3 mb-3">
+    <label class="col-sm-6 col-lg-3">Data inicial<input class="form-control" type="date" name="date_from" value="{{ needFilters.date_from }}"></label>
+    <label class="col-sm-6 col-lg-3">Data final<input class="form-control" type="date" name="date_to" value="{{ needFilters.date_to }}"></label>
+    <label class="col-sm-6 col-lg-3">Solicitante<input class="form-control" name="requester" value="{{ needFilters.requester }}" maxlength="180"></label>
+    <label class="col-sm-6 col-lg-3">Usuário que realizou<input class="form-control" name="author" value="{{ needFilters.author }}" maxlength="180"></label>
+    <div class="col-12 d-flex gap-2"><button class="btn btn-primary">Consultar atividades</button><a class="btn btn-outline-secondary" href="{{ path('kflow_product_needs') }}#needs-history-title">Limpar filtros</a></div>
+    </form>
+    <p>Total de registros: {{ needTotal }}</p>
+    <div class="table-responsive"><table class="table"><thead><tr><th>Número</th><th>Responsável</th><th>Data / hora</th><th>Ação</th></tr></thead><tbody>
+    {% for row in needHistory %}<tr><td>{{ row.id }}</td><td>{{ row.actor_name }}</td><td>{{ row.created_at|date('d/m/Y H:i','America/Sao_Paulo') }}</td><td><a href="{{ path('kflow_product_need',{id:row.id}) }}">Abrir documentos</a></td></tr>
+    {% else %}<tr><td colspan="4">Nenhuma necessidade registrada neste acesso.</td></tr>{% endfor %}
+    </tbody></table></div>
+    {{ include('components/_numbered_pages.html.twig', {current: needPage, last: (needTotal / 5)|round(0,'ceil'), target: 'kflow_product_needs', params: needFilters, label: 'Histórico de necessidades', hint: 'Até 5 registros por página', known: true, anchor:'#needs-history-title'}, with_context: false) }}
+</section>
+{% endif %}{% endblock %}

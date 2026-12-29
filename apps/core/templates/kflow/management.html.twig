@@ -1,0 +1,40 @@
+{% extends 'base.html.twig' %}
+{% block title %}Gestão · United Ati{% endblock %}
+{% block page_title %}Visão Geral{% endblock %}
+{% block main %}
+{% if kflow_simple() %}
+<h1>O que deseja fazer?</h1>
+<p>{{ kflow_active_company().name|default('Selecione a empresa e a filial') }}</p>
+<nav class="kf-home-actions">
+{% for key,p in board.kinds %}
+<a href="{{ key=='product-needs'?path('kflow_product_needs'):(key=='purchase-orders'?path('kflow_order_board'):path('kflow_documents',{kind:key})) }}">{{ p[0] }} →</a>
+{% endfor %}
+{% if kflow_can('receipts') %}<a href="{{ path('kflow_incoming') }}">Regularização da NF →</a>{% endif %}
+{% if kflow_can('finance_entries') %}<a href="{{ path('kflow_payables') }}">Lançamentos →</a>{% endif %}
+</nav>
+{% else %}
+<section class="kflow-page-heading">
+    <div><span class="kflow-eyebrow">{{ kflow_active_company().name|default('Escolha uma filial') }}</span>
+    <h1>Painel de gestão</h1><p>Use os seletores no topo para mudar a empresa e a filial. Cada documento da necessidade é contado uma vez.</p></div>
+    <div class="d-flex flex-wrap gap-2">
+    {% if kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360'] %}<a class="btn btn-primary" href="{{ path('kflow_portal_approvals') }}">Aprovações de compras</a>{% endif %}
+    {% if kflow_can('finance_approve') %}<a class="btn btn-outline-primary" href="{{ path('kflow_payable_approvals') }}">Aprovações financeiras</a>{% endif %}
+    {% if kflow_can('finance_entries') %}<a class="btn btn-outline-primary" href="{{ path('kflow_payables') }}">Títulos a pagar</a>{% endif %}
+    </div>
+</section>
+<nav class="kf-tabs mb-3" aria-label="Gestão de compras"><a class="{{ not board.kind?'active' }}" href="{{ path('kflow_dashboard') }}">Tudo</a>{% for key,p in board.kinds %}<a class="{{ board.kind==key?'active' }}" href="{{ path('kflow_dashboard',{kind:key}) }}">{{ p[0] }}</a>{% endfor %}{% if kflow_can('receipts') %}<a href="{{ path('kflow_incoming') }}">Notas fiscais</a>{% endif %}{% if kflow_can('finance_entries') %}<a href="{{ path('kflow_payables',{tab:'history'}) }}">Despesas sem NF</a>{% endif %}{% if kflow_can('orders') %}<a href="{{ path('kflow_order_board') }}">Ordens no ERP</a>{% endif %}</nav>
+<section class="kflow-surface p-3 mb-3">
+<form method="get" class="row g-2 align-items-end">
+    <label class="col-12 col-md-3">Operação<select class="form-select" name="kind"><option value="">Todas as compras</option>{% for key,p in board.kinds %}<option value="{{ key }}" {{ board.kind==key?'selected' }}>{{ p[0] }}</option>{% endfor %}</select></label>
+    <label class="col-12 col-md">Pesquisar<input class="form-control" type="search" placeholder="Número, pedido, produto, solicitante ou departamento" name="q" value="{{ board.q }}" maxlength="90"></label>
+    <div class="col-auto d-flex gap-2"><button class="btn btn-primary">Pesquisar</button><a class="btn btn-outline-primary" href="{{ path('kflow_dashboard') }}">Limpar</a></div>
+</form>
+</section>
+{% include 'kflow/purchasing/_grid.html.twig' %}{% include 'kflow/_summary.html.twig' %}
+{% if board.trend %}<section class="kflow-surface mt-3 p-3"><h2 class="fs-5">Compras por mês</h2>
+<p class="small text-muted">Últimos meses com movimento nos filtros selecionados. O valor considera os documentos com estimativa registrada.</p>
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Mês</th><th style="width:32%">Volume de documentos</th><th>Em aprovação</th><th>No ERP</th><th>Valor estimado</th></tr></thead>
+<tbody>{% for month in board.trend %}<tr><th>{{ month.period|slice(5) }}/{{ month.period|slice(0,4) }}</th><td><div class="d-flex gap-2 align-items-center"><progress aria-label="Documentos em {{ month.period }}" value="{{ month.qty }}" max="{{ board.scale }}" style="width:80%;accent-color:#176491"></progress><strong>{{ month.qty }}</strong></div></td><td>{{ month.pending }}</td><td class="text-success fw-bold">{{ month.confirmed }}</td><td>{{ month.amount is null?'—':'R$ '~month.amount|number_format(2,',','.') }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endif %}
+{% endblock %}

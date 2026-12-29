@@ -27,8 +27,34 @@ class Company
     #[ORM\Column(name: 'holding_name', length: 160, nullable: true)]
     private ?string $holdingName = null;
 
+    #[ORM\ManyToOne(targetEntity: BranchOrganization::class)]
+    private ?BranchOrganization $organization = null;
+
+    #[ORM\Column(length: 40, nullable: true)]
+    private ?string $branchCode = null;
+
+    #[ORM\Column(name:'payable_days', type:'smallint', options:['default'=>1])]
+    private int $payableDays=1;
+    public function getPayableDays(): int {return $this->payableDays;}
+    public function setPayableDays(int $days): self {
+        if ($days<1 || $days>32767) throw new \InvalidArgumentException('Dias para o vencimento inválidos.');
+        $this->payableDays=$days;
+        return $this;
+    }
+
+    public function getOrganization(): ?BranchOrganization { return $this->organization; }
+    public function getBranchCode(): ?string { return $this->branchCode; }
+    public function assignBranch(BranchOrganization $organization, string $code): void
+    {
+        $this->organization = $organization;
+        $this->branchCode = $code;
+    }
+
     #[ORM\Column(name: 'is_active')]
     private bool $isActive = true;
+
+    #[ORM\Column(name: 'projects_enabled')]
+    private bool $projectsEnabled = false;
 
     #[ORM\Column(name: 'created_at')]
     private \DateTimeImmutable $createdAt;
@@ -59,4 +85,6 @@ class Company
     public function setHoldingName(?string $holdingName): static { $this->holdingName = $holdingName; return $this; }
     public function isActive(): bool { return $this->isActive; }
     public function setIsActive(bool $isActive): static { $this->isActive = $isActive; return $this; }
+    public function projectsEnabled(): bool { return $this->projectsEnabled; }
+    public function setProjectsEnabled(bool $projectsEnabled): static { $this->projectsEnabled = $projectsEnabled; return $this; }
 }

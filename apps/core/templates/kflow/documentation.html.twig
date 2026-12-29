@@ -1,0 +1,29 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Documentação{% endblock %}
+{% block page_title %}Documentação{% endblock %}
+{% block stylesheets %}<link href="/documentation.css?v={{ kflow_release().build }}" rel="stylesheet">{% endblock %}
+{% block main %}
+<header class="documentation-header">
+    <div><span class="kflow-eyebrow">Configurações United Ati · Ati Solution</span><h1>Documentação</h1><p>Manual técnico e operacional · Edição 2.1 · 01/10/2026</p></div>
+    <button type="button" class="btn btn-outline-primary documentation-print" onclick="window.print()" aria-label="Imprimir capítulo" title="Imprimir capítulo"><i class="bi bi-printer" aria-hidden="true"></i></button>
+</header>
+<form class="documentation-search" role="search" method="get" action="{{ path('kflow_documentation') }}">
+    <label for="documentation-query">Pesquisar na documentação</label>
+    <div><input type="search" class="form-control" id="documentation-query" name="q" value="{{ query }}" maxlength="100" placeholder="Ex.: vínculo, permissões, WebService" minlength="2"><button class="btn btn-primary" type="submit" aria-label="Pesquisar" title="Pesquisar"><i class="bi bi-search" aria-hidden="true"></i></button>{% if query %}<a class="btn btn-outline-secondary" href="{{ path('kflow_documentation', {chapter: chapter}) }}" aria-label="Limpar pesquisa" title="Limpar pesquisa"><i class="bi bi-x-lg" aria-hidden="true"></i></a>{% endif %}</div>
+</form>
+<div class="documentation-layout">
+    <nav class="documentation-chapters" aria-label="Capítulos da documentação">
+        {% for slug, item in chapters %}<a href="{{ path('kflow_documentation', {chapter: slug}) }}" {% if slug == chapter and not query %}aria-current="page"{% endif %}><span>{{ loop.index|format('%02d') }}</span><div><strong>{{ item.title }}</strong><small>{{ item.description }}</small></div></a>{% endfor %}
+    </nav>
+    <div class="documentation-body">
+        {% if query %}
+            <section aria-label="Resultados da pesquisa"><h2>Resultados para “{{ query }}”</h2><p>{{ results|length }} capítulo(s) encontrado(s).</p>
+            {% for result in results %}<div class="documentation-result"><h3><a href="{{ path('kflow_documentation', {chapter: result.slug}) }}">{{ result.title }}</a></h3><p>{{ result.excerpt }}</p></div>{% else %}<p>Nenhum capítulo corresponde à pesquisa. Tente outro termo, como “empresa” ou “conexão”.</p>{% endfor %}
+            </section>
+        {% else %}
+            <article class="documentation-content">{{ content|raw }}</article>
+            <nav class="documentation-pagination" aria-label="Navegação entre capítulos">{% if previous %}<a href="{{ path('kflow_documentation', {chapter: previous}) }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ chapters[previous].title }}</a>{% endif %}{% if next %}<a href="{{ path('kflow_documentation', {chapter: next}) }}">{{ chapters[next].title }} <i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}</nav>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

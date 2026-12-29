@@ -49,6 +49,7 @@ final class SeniorProductCatalog
                 $this->selectColumn($mapping['family'] ?? 'CodFam', 'CodFam', $columns),
                 $this->selectColumn($mapping['unit'] ?? 'UniMed', 'UniMed', $columns),
                 $this->selectColumn('TipPro', 'TipPro', $columns),
+                $this->selectColumn($mapping['status']??'SitPro', 'Status', $columns),
                 $this->selectColumn($mapping['origin_code'] ?? 'CodOri', 'CodOri', $columns),
             ];
 
@@ -68,18 +69,21 @@ final class SeniorProductCatalog
             $selects = array_values(array_unique(array_filter($selects)));
             $connection = $this->database->open($settings);
             $quotedTable = $this->quoteTable($table);
-            $recordCount = (int) $connection->query(sprintf('SELECT COUNT(*) FROM %s', $quotedTable))->fetchColumn();
+            [$scope,$scopeValues]=CatalogCompanyScope::sql($settings,$mapping,$columns,$table);
+            $counter=$connection->prepare('SELECT COUNT(*) FROM '.$quotedTable.' WHERE '.$scope);$counter->execute($scopeValues);
+            $recordCount = (int)$counter->fetchColumn();
             $perPage = max(1, min(50, $perPage));
             $pageCount = max(1, (int) ceil($recordCount / $perPage));
             $page = max(1, min($page, $pageCount));
             $selects = array_merge($selects, IntegrationFields::selectedColumns($mapping, $columns));
             $offset = ($page - 1) * $perPage;
-            $statement = $connection->query(sprintf(
-                'SELECT %s FROM %s ORDER BY %s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY',
-                implode(', ', $selects), $quotedTable, '['.str_replace(']', ']]', $columns[strtolower($mapping['product_code'] ?? 'CodPro')] ?? 'CodPro').']',
+            $statement = $connection->prepare(sprintf(
+                'SELECT %s FROM %s WHERE %s ORDER BY %s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY',
+                implode(', ', $selects), $quotedTable, $scope, '['.str_replace(']', ']]', $columns[strtolower($mapping['product_code'] ?? 'CodPro')] ?? 'CodPro').']',
                 $offset,
                 $perPage,
             ));
+            $statement->execute($scopeValues);
             $products = $statement->fetchAll(\PDO::FETCH_ASSOC);
 
             foreach ($products as &$product) {
@@ -90,6 +94,7 @@ final class SeniorProductCatalog
             unset($product);
 
             return [
+                'qualityFields'=>['duplicates'=>isset($columns[strtolower($mapping['product_name']??'DesPro')]),'fiscalPending'=>$this->mappedColumn($mapping,'ncm',$columns)!==null],
                 'configured' => true,
                 'products' => $products,
                 'error' => null,

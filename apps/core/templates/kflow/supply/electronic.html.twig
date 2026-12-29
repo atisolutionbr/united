@@ -1,0 +1,25 @@
+{% extends 'base.html.twig' %}
+{% block title %}Nota {{ data.number }} · United Ati{% endblock %}
+{% block page_title %}Regularização da NF{% endblock %}
+{% block main %}
+<section class="kflow-surface">
+<a class="btn btn-outline-primary" href="{{ path('kflow_incoming') }}">← Voltar às notas</a>
+<h1 class="mt-3">Nota {{ data.number }} · Série {{ data.series }}</h1>
+<p>{{ c.company.name }} · Filial {{ c.company.branchCode }} · Modelo {{ data.model }} · Emitida em {{ data.issued|date('d/m/Y') }}</p>
+<h2>{{ data.supplier }}</h2><p>{{ data.tax_id }} · <strong>R$ {{ data.total|number_format(2,',','.') }}</strong> · Situação no Senior {{ data.senior_state }}</p>
+<p class="text-break">Chave {{ data.key }}</p>
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Item</th><th>Código</th><th>Descrição</th><th>Quantidade</th><th>Unitário</th><th>Total bruto</th><th>OC</th><th>Centro</th></tr></thead>
+<tbody>{% for i in data.items %}<tr><td>{{ i.type=='product'?'Produto':'Serviço' }} {{ i.sequence }}</td><td>{{ i.cProd ?: 'Associar à OC' }}</td><td>{{ i.xProd }}</td><td>{{ i.qCom }} {{ i.uCom }}</td><td>{{ i.vUnCom }}</td><td>{{ i.vProd }}</td><td>{{ i.xPed ?: '—' }}</td><td>{{ i.center ?: '—' }}</td></tr>{% endfor %}</tbody></table></div>
+{% if entry %}<p class="alert alert-info"><strong>ERP {{ entry.number }} · {{ entry.label }}</strong> · Esta chave já existe na entrada fiscal. Não registre novamente.</p>
+{% elseif entryError %}<p class="alert alert-warning">O Senior não confirmou a situação da chave. Tente novamente antes de iniciar a regularização.</p>
+{% else %}
+{% if kflow_can('orders') %}
+<form method="get" class="kf-filters">
+<input type="hidden" name="unit" value="{{ c.id }}"><input type="hidden" name="key" value="{{ data.key }}">
+<label>Ordens no ERP<input name="orders" value="{{ numbers ?: data.orders|join(', ') }}" class="form-control" required maxlength="240" placeholder="Números separados por vírgula"></label>
+<button class="btn btn-outline-primary">Conferir antes de registrar</button></form>
+{% if warnings %}{% include 'kflow/supply/_invoice_warnings.html.twig' with {note:data,orders:numbers,warnings:warnings,messages:preview,action:'Conferir antes de registrar'} only %}{% elseif preview %}<div class="alert alert-info mt-2"><strong>Prévia sem gravação</strong><ul>{% for message in preview %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
+{% endif %}
+<p>Documento já recebido na F000INE. Iniciar a regularização salva a conferência no United Ati sem reenviar a nota. Confira as ordens e os centros de custo na próxima etapa.</p>
+{% if kflow_can('orders') %}<form method="post"><input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="revision" value="{{ revision }}"><button class="btn btn-primary">Iniciar regularização</button></form>{% else %}<p>Solicite a conferência a um responsável com acesso a ordens de compra.</p>{% endif %}
+{% endif %}</section>{% endblock %}

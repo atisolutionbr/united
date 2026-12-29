@@ -1,0 +1,12 @@
+<section class="kflow-surface p-3 mb-3" id="movimentos">
+<h2 class="fs-5">Documentos · {{ board.total }}</h2>
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Empresa / Filial</th><th>ERP / Documento</th><th>Criação</th><th>Produto ou serviço</th><th>Solicitante</th><th>Valor</th><th>Situação</th></tr></thead>
+<tbody>{% for r in board.rows %}<tr>
+<td><b>{{ r.company_code }} {{ r.company }}</b><small class="d-block">{{ r.branch_code }} {{ r.branch }}</small></td>
+<td>{% if r.erp_number %}<strong class="kf-erp d-block">ERP {{ r.erp_number|upper }}</strong>{% endif %}<a href="{{ path('kflow_document',{id:r.id}) }}">{{ board.kinds[r.type][0] }} #{{ r.id }}</a>{% if r.origin %}<small class="d-block">Necessidade #{{ r.origin }}</small>{% endif %}</td>
+<td>{{ r.created_at|date('d/m/Y H:i','America/Sao_Paulo') }}</td><td><b>{{ r.code }}</b> {{ r.product }}{% if r.items>1 %}<small class="d-block">{{ r.items }} itens</small>{% endif %}{% if r.supplier %}<small class="d-block">{{ r.supplier }}</small>{% endif %}</td><td>{{ r.requester }}</td><td>{{ r.amount matches '/^[0-9]+([.][0-9]+)?$/' ? 'R$ '~r.amount|number_format(2,',','.') : '—' }}</td><td><span class="badge text-bg-{{ r.status in ['failed','rejected']?'danger':(r.status=='confirmed'?'primary':(r.status=='approved'?'success':(r.status=='processing'?'warning':'secondary'))) }}">{{ board.states[r.status]|default(r.status) }}</span></td>
+</tr>{% else %}<tr><td colspan="7">Nenhum documento com esses filtros nesta filial.</td></tr>{% endfor %}</tbody></table></div>
+{% set args=board.embedded ? app.request.attributes.get('_route_params')|merge(app.request.query.all) : {kind:board.kind,q:board.q,status:board.state} %}
+{{ include('components/_numbered_pages.html.twig', {current: board.page, last: (board.total / 10)|round(0,'ceil'), target: board.embedded ? app.request.attributes.get('_route') : 'kflow_dashboard', params: args, key:board.embedded?'flowpage':'page', anchor:'#movimentos', label:'Documentos', hint:'', known:true}, with_context:false) }}
+</section>

@@ -7,7 +7,7 @@ final class CompanyProfilesDatabaseTest extends TestCase
 {
  public function testEditsSurviveReloadAndRemainIsolatedByCompany(): void
  {
-  if(getenv('UNITED_LOCAL_DB_TEST')!=='1') self::markTestSkipped('Local database opt-in required.');
+  if(getenv('KFLOW360_LOCAL_DB_TEST')!=='1') self::markTestSkipped('Local database opt-in required.');
   (new \Symfony\Component\Dotenv\Dotenv())->bootEnv(dirname(__DIR__,2).'/.env');
   $kernel=new \App\Kernel('prod',false);$kernel->boot();$em=$kernel->getContainer()->get('doctrine')->getManager();$db=$em->getConnection();
   $db->beginTransaction();

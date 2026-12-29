@@ -24,7 +24,7 @@ final class WriteGatewayTest extends TestCase
   }
   self::assertSame([['POST','https://erp.example:8443/requests',['item'=>'Alpha']],['POST','https://erp.example:9443/requests',['item'=>'Beta']]],$seen);
  }
- private function gateway(MockHttpClient $http): ProcessGateway { $cipher=new ConnectionSecretCipher('test');return new ProcessGateway(new DatabaseSchemaInspector($cipher),$cipher,$http); }
+ private function gateway(MockHttpClient $http): ProcessGateway { $cipher=new ConnectionSecretCipher('test');return new ProcessGateway(new DatabaseSchemaInspector($cipher),$cipher,new \App\Service\WebServiceTransport(),$http); }
  public function testMappedUpdateUsesConfiguredMethodKeysAndConfirmation(): void
  {
   $http=new MockHttpClient(function($method,$url,$options){self::assertSame('PATCH',$method);self::assertSame('https://erp.example/products',$url);$body=json_decode($options['body'],true);self::assertSame(['id'=>'P1','name'=>'NOVO'],$body);return new MockResponse('{"ok":true}');});

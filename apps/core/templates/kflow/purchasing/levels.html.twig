@@ -1,0 +1,57 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Níveis e alçadas{% endblock %}
+{% block page_title %}Níveis e alçadas{% endblock %}
+{% block stylesheets %}{{ parent() }}<link rel="stylesheet" href="/levels.css?v={{ kflow_release().build }}">{% endblock %}
+{% block javascripts %}{{ parent() }}<script defer src="/levels.js?v={{ kflow_release().build }}"></script>{% endblock %}
+
+{% macro step(i, row, eligible) %}
+<fieldset class="ap-level" data-level>
+<legend>Nível <span data-index>{{ i+1 }}</span></legend>
+<div><label>Até quanto pode aprovar? (R$)
+<input name="levels[{{ i }}][limit]" data-cap inputmode="decimal" class="form-control" placeholder="Sem limite" value="{{ row.limit|default('') }}"></label>
+<small>O limite inclui o valor informado.</small>
+<button class="btn btn-sm btn-outline-danger" type="button" data-remove>Remover nível</button></div>
+<div><label>Quem pode aprovar?
+<input class="form-control" type="search" data-people placeholder="Buscar por nome ou usuário"></label>
+<div class="ap-people">
+{% for id,label in eligible %}<label><input type="checkbox" name="levels[{{ i }}][users][]" value="{{ id }}" {{ id in row.users|default([])?'checked' }}> {{ label }}</label>
+{% else %}Nenhum aprovador com acesso à filial.{% endfor %}
+</div><small data-picked aria-live="polite"></small></div>
+</fieldset>
+{% endmacro %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">{{ kflow_active_company().name }} · {{ kflow_active_erp() }}</span><h1>Níveis e alçadas</h1>
+<p>Cada nível precisa de uma decisão. A primeira aprovação encerra o nível para todos os responsáveis.</p></div>
+<a class="btn btn-outline-primary" href="{{ path(kind=='finance'?'kflow_payable_approvals':'kflow_portal_approvals') }}">Ver fila</a></section>
+{% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+<div class="ap-layout">
+<section class="kflow-surface">
+<form method="get" class="ap-actions">
+<label>Processo<select name="kind" class="form-select">{% for key,label in kinds %}<option value="{{ key }}" {{ key==kind?'selected' }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Solicitante<select name="author" class="form-select"><option value="0">Todos desta filial</option>{% for id,label in authors %}<option value="{{ id }}" {{ id==author?'selected' }}>{{ label }}</option>{% endfor %}</select></label>
+<button class="btn btn-outline-primary">Abrir regra</button></form>
+<hr>
+<h2 class="h5">{{ kinds[kind] }} · {{ author ? authors[author]|default('Usuário sem vínculo') : 'Todos desta filial' }}</h2>
+<p>A regra individual tem preferência sobre a geral. Deixe somente o último limite vazio para cobrir qualquer valor.</p>
+{% if kind=='needs' %}<p>A alçada é calculada para cada documento gerado. Sem regra de necessidade, vale a do tipo gerado.</p>{% endif %}
+<p class="ap-meta">{{ kind=='finance'?'Libere Aprova lançamentos financeiros e vincule o fornecedor nos parâmetros financeiros. O colaborador não aprova a própria despesa.':'Use o perfil Aprovador ou Administrador com acesso à filial.' }}</p>
+<form method="post" data-levels action="{{ path('kflow_approval_levels',{author:author,kind:kind}) }}">
+<input type="hidden" name="_token" value="{{ csrf_token(token) }}"><input type="hidden" name="version" value="{{ version }}">
+<div data-container>{% for row in rows %}{{ _self.step(loop.index0,row,eligible) }}{% endfor %}</div>
+<template data-prototype>{{ _self.step(0,{},eligible) }}</template>
+<button class="btn btn-outline-primary" type="button" data-add>+ Adicionar nível</button>
+<p class="ap-meta mt-3">As mudanças valem para novos documentos e reenvios. Os que já estão na fila mantêm a regra original.</p>
+<div class="ap-actions"><button class="btn btn-primary" name="action" value="save">Salvar alçadas</button>
+{% if version %}<button class="btn btn-outline-danger" name="action" value="remove" formnovalidate>Excluir regra</button>{% endif %}</div>
+</form></section>
+<aside class="kflow-surface">
+<h2 class="h5">Simular um valor</h2>
+<label>Valor em reais<input data-sim class="form-control" inputmode="decimal" placeholder="Ex. 1.200,00"></label>
+<p class="ap-example" data-preview aria-live="polite">Informe o valor para conferir os níveis necessários antes de salvar.</p>
+<hr><h2 class="h5">Regras da filial</h2>
+{% for rule in rules %}<a class="ap-rule" href="{{ path('kflow_approval_levels',{kind:rule.process,author:rule.author_id}) }}">
+<strong>{{ kinds[rule.process] }} · {{ rule.levels|length }} {{ rule.levels|length==1?'nível':'níveis' }}</strong>
+<small>{{ rule.author_id?authors[rule.author_id]|default('Usuário sem vínculo'):'Todos desta filial' }}</small></a>
+{% else %}<p>Sem regras adicionais. Valem os vínculos de aprovação atuais.</p>{% endfor %}
+</aside></div>
+{% endblock %}

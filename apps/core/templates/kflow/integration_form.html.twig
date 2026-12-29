@@ -3,7 +3,17 @@
 {% block page_title %}{{ definition.label }}{% endblock %}
 {% block main %}
 {% if error %}{{ include('kflow/_recovery.html.twig') }}{% endif %}
-<section class="kflow-page-heading"><div><span class="kflow-eyebrow">{{ erp }} · {{ binding.table|default('Sem tabela') }}</span><h1>{{ definition.label }}</h1><p>Formulário salvo · {{ definition.id }} · {{ total }} registros</p></div>{% if kflow_can('connections') %}<a class="btn btn-outline-primary" href="{{ path('kflow_erp_connect', {erp: erp, method: 'database', step: 'mapping', form: definition.id}) }}">Editar vínculos / incluir campo</a>{% endif %}</section>
+<section class="kflow-page-heading">
+    <div><span class="kflow-eyebrow">{{ erp }} · {{ {'database':'Banco de dados','api':'API','webservice':'WebService'}[method] }} · {{ binding.table|default('Origem vinculada') }}</span><h1>{{ definition.label }}</h1><p>Formulário salvo · {{ definition.id }} · {{ total }} registros</p></div>
+    <div class="kflow-page-actions">
+        <a class="btn btn-primary" href="{{ path('kflow_write',{form:definition.id,method:method,action:'insert'}) }}"><i class="bi bi-plus-lg"></i>Cadastrar</a>
+        <a class="btn btn-outline-primary" href="{{ path('kflow_write',{form:definition.id,method:method,action:'update'}) }}"><i class="bi bi-pencil-square"></i>Atualizar</a>
+        {% if kflow_can('connections') %}<a class="btn btn-outline-primary" href="{{ path('kflow_erp_connect', {erp: erp, method: method, step: 'mapping', form: definition.id}) }}"><i class="bi bi-diagram-3"></i>Vínculos e campos</a>{% endif %}
+    </div>
+</section>
 {% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
-<section class="kflow-surface"><div class="table-responsive"><table class="table kflow-table"><thead><tr>{% for key, field in fields %}<th>{{ field.label }}<small>{{ binding.mapping[key]|default('Não vinculado') }}</small></th>{% endfor %}</tr></thead><tbody>{% for row in rows %}<tr>{% for key, field in fields %}<td>{{ row[key]|default('—') }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ fields|length }}">Nenhum registro disponível.</td></tr>{% endfor %}</tbody></table></div><nav class="kflow-pagination"><span>Página {{ page }} · 15 registros por página</span><div>{% if page > 1 %}<a href="{{ path('united_integration_form', {form: definition.id, page: page - 1}) }}">Anterior</a>{% endif %}{% if page * 15 < total %}<a href="{{ path('united_integration_form', {form: definition.id, page: page + 1}) }}">Próxima</a>{% endif %}</div></nav></section>
+<section class="kflow-surface">
+    <div class="table-responsive"><table class="table kflow-table"><thead><tr>{% for key, field in fields %}<th>{{ field.label }}<small>{{ binding.mapping[key]|default('Não vinculado') }}</small></th>{% endfor %}</tr></thead><tbody>{% for row in rows %}<tr>{% for key, field in fields %}<td>{{ row[key]|default('—') }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ fields|length }}">Nenhum registro disponível.</td></tr>{% endfor %}</tbody></table></div>
+    {{ include('components/_numbered_pages.html.twig', {current: page, last: (total / perPage)|round(0,'ceil'), target: 'kflow_integration_form', params: {form:definition.id}, label: 'Registros do ERP', hint: perPage ~ ' registros por página', known: true}, with_context: false) }}
+</section>
 {% endblock %}

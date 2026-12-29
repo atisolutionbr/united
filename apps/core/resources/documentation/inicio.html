@@ -1,0 +1,125 @@
+<h1 id="kflow360-documentacao-tecnica-e-manual-de-uso">United Ati — Documentação técnica e manual de uso</h1>
+<p><strong>Ati Solution · Edição 2.1 · 01/10/2026 · Manual e evidência operacional da build 90.10.26</strong></p>
+<p>Classificação: uso interno. Este material contém arquitetura e informações de operação, mas não contém senhas, tokens, chaves privadas ou valores de <code>APP_SECRET</code>. Não publicar o manual operacional na área pública do sistema.</p>
+<h2 id="leitura-por-publico">Leitura por público</h2>
+<table>
+<thead>
+<tr>
+<th>Público</th>
+<th>Documento inicial</th>
+<th>Objetivo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Usuários e gestores</td>
+<td><a href="/kflow/documentation/manual-telas">Manual de telas</a></td>
+<td>Navegar, consultar, configurar e operar processos</td>
+</tr>
+<tr>
+<td>Desenvolvedores</td>
+<td><a href="/kflow/documentation/arquitetura">Arquitetura e código</a></td>
+<td>Entender responsabilidades, fluxos e pontos de extensão</td>
+</tr>
+<tr>
+<td>Administradores e integradores</td>
+<td><a href="/kflow/documentation/dados-seguranca">Dados e segurança</a> e <a href="/kflow/documentation/integracoes">Integrações</a></td>
+<td>Empresas, permissões, vínculos, contratos e proteção de dados</td>
+</tr>
+<tr>
+<td>Infraestrutura e suporte</td>
+<td><a href="/kflow/documentation/operacao">Operação e implantação</a></td>
+<td>Ambientes, backup, diagnóstico, publicação e recuperação</td>
+</tr>
+<tr>
+<td>Qualidade e manutenção</td>
+<td><a href="/kflow/documentation/testes-limites">Testes e limites</a></td>
+<td>Critérios de aceite, riscos e funcionalidades que exigem homologação</td>
+</tr>
+<tr>
+<td>Consulta do repositório</td>
+<td><a href="/kflow/documentation/inventario">Inventário técnico</a></td>
+<td>Localizar controladores, serviços, entidades, testes e declarações de rotas</td>
+</tr>
+<tr>
+<td>Desenvolvimento</td>
+<td><a href="/kflow/documentation/desenvolvimento">Guia de desenvolvimento</a></td>
+<td>Preparar ambiente, alterar módulos, testar e entregar mudanças</td>
+</tr>
+<tr>
+<td>Desenvolvimento e análise</td>
+<td><a href="/kflow/documentation/contratos-dados">Dados e contratos</a></td>
+<td>Entender tabelas, documentos JSON, estados e invariantes</td>
+</tr>
+<tr>
+<td>Suporte e sustentação</td>
+<td><a href="/kflow/documentation/diagnostico">Diagnóstico</a></td>
+<td>Investigar erros, lentidão, integrações e recuperar serviços</td>
+</tr>
+<tr>
+<td>Arquitetura</td>
+<td><a href="/kflow/documentation/decisoes">Decisões arquiteturais</a></td>
+<td>Evoluir o sistema sem romper isolamento, segurança e desempenho</td>
+</tr>
+</tbody>
+</table>
+<h2 id="escopo-e-confiabilidade">Escopo e confiabilidade</h2>
+<p>Esta edição descreve o código encontrado em <code>apps/core</code>, os arquivos de infraestrutura e o resultado registrado da implantação de 01/10/2026. Não é apenas a transcrição dos pedidos de funcionalidades. Quando intenção de negócio, interface e implementação divergem, a divergência é indicada.</p>
+<p>Legenda utilizada:</p>
+<ul>
+<li><strong>Implementado:</strong> comportamento identificado no código; não significa homologação com todos os ERPs.</li>
+<li><strong>Validado em 22/09:</strong> evidência da implantação anterior, não uma verificação contínua da VPS.</li>
+<li><strong>Condicional:</strong> depende de driver, endpoint, autorização, mapeamento ou contrato externo.</li>
+<li><strong>Limite conhecido:</strong> lacuna, comportamento restrito ou pendência observada.</li>
+</ul>
+<p>Esta tarefa de documentação não executa migrações, não altera a aplicação nem publica novos arquivos na VPS. Os testes citados como executados pertencem à verificação de 22/09; a presença de um arquivo de teste no repositório não comprova que toda a suíte tenha passado.</p>
+<h2 id="visao-do-produto">Visão do produto</h2>
+<p>O United Ati conecta empresas a ERPs, apresenta cadastros, permite revisar informações e prepara operações de compras e aprovação. A aplicação mantém configurações, acessos, documentos de trabalho e auditoria em sua própria base. Os registros dos ERPs são consultados ou alterados por integrações configuradas.</p>
+<p>Os quatro conceitos centrais são:</p>
+<ol>
+<li><strong>Empresa:</strong> contexto de trabalho e de autorização.</li>
+<li><strong>Conexão ERP:</strong> origem vinculada a uma empresa, com métodos BD, API e WebService.</li>
+<li><strong>Formulário e mapeamento:</strong> associação entre campos do United Ati e dados da origem.</li>
+<li><strong>Processo:</strong> documento, decisão ou gravação com revisão e resultado de envio.</li>
+</ol>
+<h2 id="situacao-de-referencia">Situação de referência</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Situação registrada</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>Build implantada</td>
+<td>90.10.26, com identificação de Ambiente Produção</td>
+</tr>
+<tr>
+<td>Identidade</td>
+<td>United Ati / Ati Solution; logos públicas verificadas</td>
+</tr>
+<tr>
+<td>Rotas principais</td>
+<td>26 telas renderizadas com HTTP 200 em teste interno autenticado; 35 a 94 ms por renderização</td>
+</tr>
+<tr>
+<td>Banco interno</td>
+<td>21 migrations executadas, nenhuma pendente na publicação de referência</td>
+</tr>
+<tr>
+<td>Integração Senior na VPS</td>
+<td>Configuração preservada; conectividade e escrita dependem de rota de rede e credenciais do cliente</td>
+</tr>
+
+<tr>
+<td>Deploy automático</td>
+<td>Configuração local divergente; não reabilitado na implantação manual</td>
+</tr>
+</tbody>
+</table>
+<h2 id="como-manter-esta-documentacao">Como manter esta documentação</h2>
+<p>Ao alterar uma funcionalidade, atualizar seu fluxo de uso, contrato, regras de autorização, estrutura persistida e testes. Incrementar a edição do manual quando houver mudança funcional. A build do sistema é calculada por <code>KFlowRelease</code>; a edição da documentação é independente.</p>
+<p>O script <code>scripts/build-documentation.ps1</code> regenera o inventário e o HTML consolidado com base nos arquivos locais, sem acesso à rede ou ao banco. Não substitui a revisão humana das regras de negócio. O HTML gerado pode ser aberto diretamente no navegador e impresso.</p>
+<p>Referência histórica: Auditoria de ambientes (arquivo interno restrito). Os scripts <code>stage-vps-build88.sh</code> e <code>publish-vps-build88.sh</code> documentam a publicação de referência, mas continuam específicos daquela release. O documento antigo <code>MIGRACAO-KFLOW360.md</code> contém dados herdados e não deve ser executado como roteiro de produção.</p>

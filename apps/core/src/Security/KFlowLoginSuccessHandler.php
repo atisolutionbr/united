@@ -12,6 +12,6 @@ final class KFlowLoginSuccessHandler implements AuthenticationSuccessHandlerInte
 {
     public function onAuthenticationSuccess(Request $request, TokenInterface $token): ?Response
     {
-        return new RedirectResponse('/unitedati');
+        return new RedirectResponse('/kflow');
     }
 }

@@ -87,13 +87,23 @@ body.kflow-body {
 .kflow-nav__group-toggle > .bi-chevron-down { font-size: 0.7rem; transition: transform 160ms ease; }
 .kflow-nav__link:hover, .kflow-nav__group-toggle:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .kflow-nav__link.is-active { background: #39751c; color: #fff; }
-.kflow-nav__submenu { border-left: 2px solid #39751c; border-radius: 0; display: none; margin: 0.15rem 0 0.3rem 1.2rem; padding: 0 0 0 0.55rem; }
-.kflow-nav__group.is-open .kflow-nav__submenu { display: grid; gap: 0.12rem; }
+.kflow-nav__submenu { border-left: 2px solid #39751c; border-radius: 0; display: grid; gap: 0.12rem; margin: 0.15rem 0 0.3rem 1.2rem; max-height: 0; opacity: 0; overflow: hidden; padding: 0 0 0 0.55rem; pointer-events: none; transform: translateY(-0.3rem); transition: max-height 180ms ease, opacity 150ms ease, transform 150ms ease, visibility 0s linear 180ms; visibility: hidden; }
+.kflow-nav__group.is-open .kflow-nav__submenu { max-height: 32rem; opacity: 1; pointer-events: auto; transform: translateY(0); transition-delay: 0s; visibility: visible; }
 .kflow-nav__group.is-open .kflow-nav__group-toggle > .bi-chevron-down { transform: rotate(180deg); }
 .kflow-nav__submenu a { align-items: center; display: flex; min-height: 2.2rem; padding: 0.4rem 0.55rem; }
 .kflow-nav__submenu a:hover, .kflow-nav__submenu a.is-active { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .kflow-nav__submenu small { color: #a3d85e; font-size: 0.68rem; margin-left: auto; }
 .kflow-nav__separator { border-top: 1px solid rgba(255, 255, 255, 0.12); margin: 0.7rem 0; }
+.kflow-form-entry__actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.kflow-form-entry__actions a { align-items: center; border: 1px solid var(--kflow-line); border-radius: 5px; color: var(--kflow-primary); display: inline-flex; font-size: .72rem; font-weight: 700; gap: .3rem; padding: .32rem .48rem; text-decoration: none; }
+.kflow-form-entry__actions a:hover { background: var(--kflow-primary-soft); border-color: var(--kflow-primary); }
+.kflow-write-selector { align-items: end; border-bottom: 1px solid var(--kflow-line); margin-bottom: 1.25rem; padding-bottom: 1.25rem; }
+.kflow-write-form { margin-top: 1.25rem; }
+.kflow-write-field { align-content: start; border: 1px solid var(--kflow-line); border-radius: 6px; display: grid; gap: .65rem; padding: .8rem; }
+.kflow-write-field__toggle { align-items: flex-start; display: flex; gap: .6rem; }
+.kflow-write-field__toggle input { margin-top: .2rem; }
+.kflow-write-field__toggle span, .kflow-write-field__toggle strong, .kflow-write-field__toggle small { display: block; }
+.kflow-write-field__toggle small { color: var(--kflow-muted); font-size: .72rem; margin-top: .15rem; overflow-wrap: anywhere; }
 .kflow-sidebar-scrim { background: rgba(24, 34, 48, 0.48); border: 0; display: none; inset: 0; position: fixed; z-index: 1035; }
 
 .kflow-topbar { align-items: center; background: rgba(252, 255, 255, 0.98); border-bottom: 1px solid var(--kflow-line); box-shadow: 0 2px 10px rgba(11, 40, 80, 0.04); display: flex; gap: 0.85rem; min-height: 4.5rem; padding: 0.6rem 1.5rem; position: sticky; top: 0; z-index: 1020; }
@@ -470,6 +480,11 @@ body.sidebar-is-collapsed .kflow-nav__link, body.sidebar-is-collapsed .kflow-nav
 }
 
 @media (max-width: 560px) {
+  .kflow-topbar { flex-wrap: wrap; gap: .5rem; padding-left: .75rem; padding-right: .75rem; }
+  .kflow-topbar__identity { flex: 1; min-width: 0; }
+  .kflow-topbar__account { justify-content: flex-end; margin-left: 0; min-width: 0; width: 100%; }
+  .kflow-company-select { max-width: 10rem; min-width: 0; }
+  .kflow-company-select select { max-width: 10rem; min-width: 0; }
   .kflow-main { padding: 1rem; }
   .kflow-body h1, .kflow-body .h1 { font-size: 1.65rem; }
   .kflow-erp-grid { grid-template-columns: 1fr; }
@@ -500,11 +515,11 @@ body.sidebar-is-collapsed .kflow-nav__link, body.sidebar-is-collapsed .kflow-nav
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }
 
-.united-approval-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:20px}.united-approval-card{display:flex;flex-direction:column;gap:14px}.united-approval-card>i{font-size:28px;color:#397c17}.united-approval-card h2{font-size:19px}.united-binding-list{display:flex;gap:12px;flex-wrap:wrap}.united-form-entry{display:flex;flex-direction:column;gap:8px;border:1px solid #cfdfdf;padding:12px;border-radius:10px;min-width:235px}.united-form-entry.is-selected{border:2px solid #397c17;background:#f4faef}.united-form-entry .kflow-form-chip{display:flex;flex-direction:column;align-items:flex-start;white-space:normal;text-decoration:none}.united-workflow{columns:2;line-height:2}.united-workflow .is-current{font-weight:700;color:#397c17}@media(max-width:700px){.united-workflow{columns:1}}
+.kflow-approval-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:20px}.kflow-approval-card{display:flex;flex-direction:column;gap:14px}.kflow-approval-card>i{font-size:28px;color:#397c17}.kflow-approval-card h2{font-size:19px}.kflow-binding-list{display:flex;gap:12px;flex-wrap:wrap}.kflow-form-entry{display:flex;flex-direction:column;gap:8px;border:1px solid #cfdfdf;padding:12px;border-radius:10px;min-width:235px}.kflow-form-entry.is-selected{border:2px solid #397c17;background:#f4faef}.kflow-form-entry .kflow-form-chip{display:flex;flex-direction:column;align-items:flex-start;white-space:normal;text-decoration:none}.kflow-workflow{columns:2;line-height:2}.kflow-workflow .is-current{font-weight:700;color:#397c17}@media(max-width:700px){.kflow-workflow{columns:1}}
 
 .kflow-product-workspace:not(.is-layout-editing) > .kflow-layout-card.is-layout-hidden { display:block; }
 
-.united-lookup{position:relative}.united-lookup>small{display:block;color:#536777;margin-top:5px}.united-lookup-results{position:absolute;top:100%;left:0;right:0;max-height:300px;overflow:auto;z-index:30;background:#fff;border:1px solid #9bc7cf;border-radius:8px;box-shadow:0 8px 22px #183a4e25}.united-lookup-results button{display:block;width:100%;border:0;border-bottom:1px solid #e3ecef;background:white;text-align:left;padding:12px;color:#163c50}.united-lookup-results button:hover,.united-lookup-results button[aria-selected=true]{background:#eaf5e7}
+.kflow-lookup{position:relative}.kflow-lookup>small{display:block;color:#536777;margin-top:5px}.kflow-lookup-results{position:absolute;top:100%;left:0;right:0;max-height:300px;overflow:auto;z-index:30;background:#fff;border:1px solid #9bc7cf;border-radius:8px;box-shadow:0 8px 22px #183a4e25}.kflow-lookup-results button{display:block;width:100%;border:0;border-bottom:1px solid #e3ecef;background:white;text-align:left;padding:12px;color:#163c50}.kflow-lookup-results button:hover,.kflow-lookup-results button[aria-selected=true]{background:#eaf5e7}
 
 .kflow-erp-card:nth-child(odd) { background: linear-gradient(135deg, #163f55 0%, #167ead 68%, #39751c 100%); }
 .kflow-erp-card:nth-child(even) { background: linear-gradient(135deg, #f7fcff 0%, #dceef4 65%, #e3efd8 100%); border: 1px solid #b8d4df; color: #163f55; }
@@ -514,3 +529,5 @@ body.sidebar-is-collapsed .kflow-nav__link, body.sidebar-is-collapsed .kflow-nav
 .kflow-erp-card:nth-child(even) .btn:hover { background: #163f55; border-color: #163f55; }
 .kflow-erp-card:nth-child(even) .btn-outline-primary { background: transparent; color: #163f55; }
 .kflow-erp-card:nth-child(even) .btn-outline-primary:hover { background: #163f55; color: #fff; }
+
+.kflow-quality-form{display:grid;gap:18px}.kflow-quality-options{border:1px solid #cfdfdf;border-radius:8px;padding:14px}.kflow-quality-options legend{float:none;width:auto;margin:0 0 10px;font-size:.9rem;font-weight:700}.kflow-quality-options>p{color:#536777;font-size:.82rem}.kflow-quality-options>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 14px}.kflow-quality-options label{align-items:flex-start;display:flex;gap:8px}.kflow-quality-options input{margin-top:3px}.kflow-quality-actions{align-items:center;display:flex;gap:12px;justify-content:flex-end}.kflow-quality-actions span{color:#536777;font-size:.82rem}.kflow-similarity-review,.kflow-registration-link{background:#f6fbfc;border:1px solid #9bc7cf;border-radius:8px;margin:0 0 18px;padding:18px}.kflow-similarity-review h2,.kflow-registration-link h2{font-size:1.15rem;margin:.2rem 0 .4rem}.kflow-similarity-review .table{margin-bottom:12px}@media(max-width:700px){.kflow-quality-actions{align-items:stretch;flex-direction:column}.kflow-quality-options>div{grid-template-columns:1fr}}

@@ -1,0 +1,150 @@
+{% macro directory(kind,label,selected,old,chosen,ctx) %}
+<div class="fin-picker" data-directory="{{ path('kflow_finance_list',{kind:kind,unit:selected,scope:ctx.scope}) }}">
+    <label for="fin-term">{{ label }}</label>
+    <input type="hidden" name="selection" value="{{ old.selection|default('') }}">
+    <div class="fin-find">
+        <input id="fin-term" class="form-control" type="search" autocomplete="off" required maxlength="250" placeholder="{{ kind=='supplier'?'Código, CNPJ, CPF ou nome':'Código ou nome' }}" value="{{ chosen }}" aria-controls="fin-results" aria-autocomplete="list" aria-expanded="false" role="combobox">
+        <button class="btn btn-outline-primary" type="button" data-browse aria-label="Consultar {{ label|lower }} no ERP"><i class="bi bi-search"></i></button>
+    </div>
+    <div class="fin-popup" hidden>
+        <div class="fin-line"><span role="status" aria-live="polite"></span><button type="button" class="btn-close" aria-label="Fechar lista" data-close></button></div>
+        <div id="fin-results" role="listbox" aria-label="{{ label }}"></div>
+        <div class="fin-pager" data-page></div>
+    </div>
+</div>
+{% endmacro %}
+
+{% set title=tab=='titles' %}
+{% set category=tab=='categories' %}
+{% set noun=category?'categoria':'departamento' %}
+{% set records=category?categories:departments %}
+<article class="fin-panel">
+    {% if title and not categories %}
+    <div class="alert alert-warning" role="status">
+        <strong>Nenhuma categoria liberada nesta filial.</strong>
+        {% if admin %}<a href="{{ path(route,{tab:'categories',unit:selected}) }}">Vincular tipo de título, transação e conta financeira</a>
+        {% else %}Peça ao administrador financeiro para liberar a categoria antes de preencher o título.{% endif %}
+    </div>
+    {% endif %}
+    <div class="fin-line">
+        <h2>{{ title ? (previous ? 'Revisar título' : (kflow_simple() ? 'Despesa sem nota fiscal' : 'Novo título')) : (editing ? 'Editar ' ~ noun : (category?'Nova categoria':'Novo departamento')) }}</h2>
+        {% if title %}<small>Contas a pagar · Aprovação no United Ati</small>{% endif %}
+    </div>
+    {% if previous %}<p class="alert alert-info">Revisão do título #{{ previous.id }}. {{ previous.reason }} Confira o fornecedor e as classificações. O reenvio volta ao primeiro nível.</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" class="fin-grid fin-editor" data-fin-entry>
+        <input type="hidden" name="_token" value="{{ csrf }}">
+        {% if title %}
+            <input type="hidden" name="nonce" value="{{ nonce }}">
+            <label>Empresa
+                <select class="form-select" data-company {{ previous?'disabled' }}>
+                {% for group,label in financeCompanies %}<option value="{{ group }}" {{ unit.group==group?'selected' }}>{{ label }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>Filial
+                <select class="form-select" data-branch {{ previous?'disabled' }}>
+                    {% for id,option in units %}<option data-company="{{ option.group }}" value="{{ path(route,{tab:'titles',unit:id}) }}" {{ selected==id?'selected' }} {{ unit.group!=option.group?'hidden disabled' }}>{{ option.branch }}</option>{% endfor %}
+                </select>
+            </label>
+            {{ _self.directory('supplier','Fornecedor',selected,old,chosen,ctx) }}
+            <label>Número do título<input class="form-control" name="reference" required maxlength="{{ ctx.senior ? 15 : 40 }}" placeholder="Ex. 000130" value="{{ old.reference|default('') }}"></label>
+            <label>Documento<input class="form-control" name="document" required maxlength="100" placeholder="Ex. NF 01543" value="{{ old.document|default('') }}"></label>
+            <label>Categoria
+                <select class="form-select" required name="category" data-link="type" data-source="{{ path('kflow_finance_list',{kind:'type',unit:selected,scope:ctx.scope}) }}">
+                    <option value="">Selecione</option>
+                    {% for row in categories %}
+                        {% set ref=row.id ~ '-' ~ row.revision %}
+                        <option value="{{ ref }}" data-code="{{ row.title_type }}" data-label="{{ row.title_type }}{{ row.title_label?' · '~row.title_label }}" {{ old.category|default('')==ref?'selected' }}>{{ row.title_type }} - {{ row.title_label ?: row.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Tipo de título<input class="form-control" data-derived="type" readonly placeholder="Definido pela categoria"></label>
+            <label>Departamento
+                <select class="form-select" required name="department" data-link="center" data-source="{{ path('kflow_finance_list',{kind:'center',unit:selected,scope:ctx.scope}) }}">
+                    <option value="">Selecione</option>
+                    {% for row in departments %}
+                        {% set ref=row.id ~ '-' ~ row.revision %}
+                        <option value="{{ ref }}" data-code="{{ row.cost_center }}" data-label="{{ row.cost_center }} · {{ row.center_label }}" {{ old.department|default('')==ref?'selected' }}>{{ row.cost_center }}-{{ row.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Centro de custo<input class="form-control" data-derived="center" readonly placeholder="Definido pelo departamento"></label>
+            <label>Vencimento previsto<input class="form-control" name="due" type="date" readonly value="{{ projectedDue }}"><small>O prazo é de D+{{ dueDays }} dias corridos a partir da aprovação final. A data será recalculada nessa etapa.</small></label>
+<label class="kf-file">Comprovante · PDF, JPG ou PNG<input class="form-control" type="file" name="attachment" accept="application/pdf,image/png,image/jpeg"><small>Até 5 MB. Disponível para conferência no United Ati. O contrato de títulos do Senior não prevê o envio do arquivo.</small></label>
+            <label>Valor (R$)<input class="form-control" name="amount" inputmode="decimal" required maxlength="22" placeholder="0,00" value="{{ old.amount|default('') }}"></label>
+            <label class="fin-full">Observação <small>(opcional)</small><textarea name="observation" class="form-control" rows="3" maxlength="137" placeholder="Informação complementar para o título">{{ old.observation|default('') }}</textarea></label>
+            <fieldset class="fin-full fin-payment">
+                <legend>Dados de pagamento <small>· opcionais</small></legend>
+                <div class="fin-grid fin-editor">
+                    <label>Forma de pagamento<select class="form-select" name="payment_method">
+                        <option value="">Não informada</option>
+                        {% for code,label in paymentMethods %}<option value="{{ code }}" {{ old.payment_method|default('')==code?'selected' }}>{{ label }}</option>{% endfor %}
+                    </select></label>
+                    {% for key,label in {bank:'Banco',agency:'Agência',bank_account:'Conta',pix_key:'Chave Pix'} %}
+                        <label>{{ label }}<input class="form-control" name="{{ key }}" value="{{ old[key]|default('') }}" maxlength="{{ {bank:100,agency:30,bank_account:40,pix_key:150}[key] }}" autocomplete="off" placeholder="{{ {bank:'Nome ou código',agency:'0001',bank_account:'001234-5',pix_key:'CPF, CNPJ, e-mail, telefone ou chave aleatória'}[key] }}"></label>
+                    {% endfor %}
+                </div>
+                <small>Os dados de pagamento ficam no United Ati para conferência. A aprovação gera o título, sem executar o pagamento.</small>
+            </fieldset>
+            <small class="fin-full" data-list-note role="status"></small>
+            <div class="fin-full alert alert-warning" data-missing-type hidden>
+                Falta configurar a conta financeira e a transação deste tipo de título.
+                {% if admin %}<a href="{{ path(route,{tab:'categories',unit:selected}) }}" target="_blank" rel="noopener">Configurar categoria nesta filial</a>. Depois, atualize a página.{% else %}Solicite o vínculo ao administrador.{% endif %}
+            </div>
+            {% if not categories or not binding %}
+                <div class="fin-full alert alert-warning mb-0">
+                    {% if not categories %}Configure a conta financeira e a transação dos tipos de título nesta filial. {% endif %}
+                    {% if not binding %}Configure a integração financeira. {% endif %}
+                    {% if admin %}Use as abas acima para configurar esta filial.{% else %}Solicite a configuração ao administrador.{% endif %}
+                </div>
+            {% endif %}
+        {% else %}
+            <input type="hidden" name="id" value="{{ editing.id|default(0) }}">
+            <input type="hidden" name="revision" value="{{ old.revision|default(editing.revision|default(0)) }}">
+            <label>Nome {{ category?'da categoria':'do departamento' }}<input class="form-control" name="name" required maxlength="90" value="{{ old.name|default('') }}" placeholder="{{ category?'Ex. Serviços contratados':'Ex. Administrativo' }}"></label>
+            {{ _self.directory(kind,category?'Tipo de título a gerar':'Centro de custo',selected,old,chosen,ctx) }}
+            {% if category %}
+                <label>Conta financeira<input class="form-control" name="account" required maxlength="{{ ctx.senior ? 7 : 40 }}" value="{{ old.account|default('') }}" placeholder="Código no ERP"></label>
+                <label>Transação de entrada<input class="form-control" name="transaction_code" required maxlength="{{ ctx.senior ? 5 : 30 }}" value="{{ old.transaction_code|default('') }}" placeholder="Código no ERP"></label>
+            {% endif %}
+            {% if editing %}
+                <label class="fin-toggle"><input type="checkbox" name="active" {{ old.active|default(editing.active)?'checked' }}> Cadastro ativo</label>
+                <small class="fin-full">Alterar o vínculo exige revisar os títulos pendentes antes do envio.</small>
+            {% endif %}
+        {% endif %}
+        <div class="fin-full fin-actions">
+            <button type="submit" class="btn btn-primary" name="action" value="{{ title?'submit':(category?'category':'department') }}" {{ title and (not categories or not binding)?'disabled' }}>{{ title?(previous?'Reenviar para aprovação':'Salvar e enviar para aprovação'):(editing?'Salvar alterações':'Salvar '~noun) }}</button>
+            <a class="btn btn-outline-primary" href="{{ path(route,{tab:tab,unit:selected}) }}">{{ editing or previous?'Cancelar edição':'Limpar' }}</a>
+            {% if title %}<small>Emissão em {{ today|date('d/m/Y') }}. O ERP recebe o título após a última aprovação.</small>{% endif %}
+        </div>
+    </form>
+</article>
+<section class="fin-panel fin-register">
+    <div class="fin-line">
+        <h2>{{ title?'Meus títulos em aprovação':(category?'Categorias cadastradas':'Departamentos cadastrados') }}</h2>
+        <span class="fin-env">{{ title?total:records|length }} registro(s)</span>
+        {% if title %}<a class="btn btn-outline-primary" href="{{ path(route,{tab:'history',unit:selected}) }}">Consulta</a>{% endif %}
+    </div>
+    <div class="fin-table"><table>
+    {% if title %}
+        <thead><tr><th>Título</th><th>Documento</th><th>Empresa / filial</th><th>Fornecedor</th><th>Categoria / tipo</th><th>Departamento / centro de custo</th><th>Vencimento</th><th>Valor</th><th>Forma de pagamento</th><th>Aguardando aprovação</th></tr></thead>
+        <tbody>
+            {% for row in list %}<tr>
+                <td>{{ row.reference }}</td><td>{{ row.document }}</td><td>{{ unit.name }} / {{ ctx.branch }}</td><td>{{ row.supplier }} · {{ row.snapshot.supplier_name }}</td>
+                <td>{% if row.attached %}<a target="_blank" rel="noopener" href="{{ path('kflow_finance_file',{id:row.id}) }}">Comprovante</a> · {% endif %}{{ row.snapshot.category }} / {{ row.title_type }}</td><td>{{ row.snapshot.department.name }} / {{ row.snapshot.data.cost_center }}</td>
+                <td>{{ row.due_date|date('d/m/Y') }}</td><td class="fin-money">R$ {{ row.amount|number_format(2,',','.') }}</td><td>{{ paymentMethods[row.snapshot.payment_method|default('')]|default('—') }}</td><td>{{ row.waiting|join(' ou ') }}</td>
+            </tr>{% else %}<tr><td colspan="10">Nenhum título aguardando aprovação nesta filial.</td></tr>{% endfor %}
+        </tbody>
+    {% else %}
+        <thead><tr><th>{{ category?'Categoria':'Departamento' }}</th><th>{{ category?'Tipo de título':'Centro de custo' }}</th>{% if category %}<th>Conta financeira</th><th>Transação</th>{% endif %}<th>Situação</th><th>Ações</th></tr></thead>
+        <tbody>
+            {% for row in records %}
+                <tr><td>{{ row.name }}</td>
+                {% if category %}<td>{{ row.title_type }} {{ row.title_label }}</td><td>{{ row.account }}</td><td>{{ row.transaction_code }}</td>
+                {% else %}<td>{{ row.cost_center }} · {{ row.center_label }}</td>{% endif %}
+                <td>{{ row.active?'Ativo':'Inativo' }}</td><td><a class="btn btn-outline-primary btn-sm" href="{{ path(route,{tab:tab,unit:selected,edit:row.id}) }}">Editar</a></td></tr>
+            {% else %}<tr><td colspan="{{ category?6:4 }}">Nenhum cadastro nesta filial.</td></tr>{% endfor %}
+        </tbody>
+    {% endif %}
+    </table></div>
+    {% if title and (more or page>1) %}{{ include('components/_numbered_pages.html.twig', {current: page, last: page + (more ? 1 : 0), target: route, params: {tab:tab,unit:selected}, label: 'Títulos', hint: '', known: false}, with_context: false) }}{% endif %}
+</section>

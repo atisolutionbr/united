@@ -34,3 +34,11 @@ services:
     App\Service\DatabaseSchemaInspector:
         arguments:
             $cache: "@cache.app"
+
+    App\Service\ProcessGateway:
+        arguments:
+            $cache: "@cache.app"
+
+    App\Service\ConcurrentCatalogRead:
+        arguments:
+            $cache: "@cache.app"

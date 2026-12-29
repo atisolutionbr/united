@@ -20,30 +20,34 @@
 
         <div class="kflow-nav__separator"></div>
 
-        {% if kflow_can('products') or kflow_can('clients') or kflow_can('suppliers') or kflow_can('carriers') %}<div class="kflow-nav__group is-open">
-            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="true">
+        {% set registrationOpen = route in ['kflow_products','kflow_services','kflow_clients','kflow_suppliers','kflow_carriers','kflow_product_quality','kflow_write','kflow_write_review','kflow_write_configure'] %}
+        {% if kflow_can('products') or kflow_can('services') or kflow_can('clients') or kflow_can('suppliers') or kflow_can('carriers') %}<div class="kflow-nav__group {{ registrationOpen ? 'is-open' }}">
+            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="{{ registrationOpen ? 'true' : 'false' }}">
                 <span><i class="bi bi-box-seam"></i><span>Cadastros</span></span><i class="bi bi-chevron-down"></i>
             </button>
             <div class="kflow-nav__submenu">
                 {% if kflow_can('products') %}<a href="{{ path('kflow_products') }}" class="{{ route == 'kflow_products' ? 'is-active' }}">Produtos</a>{% endif %}
+                {% if kflow_can('services') %}<a href="{{ path('kflow_services') }}" class="{{ route == 'kflow_services' ? 'is-active' }}">Serviços</a>{% endif %}
                 {% if kflow_can('clients') %}<a href="{{ path('kflow_clients') }}" class="{{ route == 'kflow_clients' ? 'is-active' }}">Clientes</a>{% endif %}
                 {% if kflow_can('suppliers') %}<a href="{{ path('kflow_suppliers') }}" class="{{ route == 'kflow_suppliers' ? 'is-active' }}">Fornecedores</a>{% endif %}
                 {% if kflow_can('carriers') %}<a href="{{ path('kflow_carriers') }}" class="{{ route == 'kflow_carriers' ? 'is-active' }}">Transportadoras</a>{% endif %}
             </div>
         </div>{% endif %}
 
-        {% if kflow_can('requisition') %}<a class="kflow-nav__link {{ pathInfo ends with '/requisicao' ? 'is-active' }}" href="{{ path('kflow_module', {module: 'requisicao'}) }}">
-            <i class="bi bi-clipboard2-plus"></i><span>Requisição</span>
-        </a>{% endif %}
-        {% if kflow_can('solicitation') %}<a class="kflow-nav__link" href="{{ path('kflow_module', {module: 'solicitacao'}) }}"><i class="bi bi-send"></i><span>Solicitação</span></a>{% endif %}
-        {% if kflow_can('approval') %}<a class="kflow-nav__link {{ pathInfo ends with '/aprovacao' ? 'is-active' }}" href="{{ path('kflow_module', {module: 'aprovacao'}) }}">
-            <i class="bi bi-check2-square"></i><span>Aprovações</span>
-        </a>{% endif %}
+        {% for group in [
+            {label: 'Comercial', icon: 'briefcase', items: {orders: ['orders','Pedidos'], invoices: ['invoices','Faturas / Match']}},
+            {label: 'Suprimentos', icon: 'truck', items: {needs: ['product_needs','Necessidade de Produtos','kflow_product_needs'], requisicao: ['requisition','Requisição'], solicitacao: ['solicitation','Solicitação'], aprovacao: ['approval','Aprovações','kflow_portal_approvals'], quality: ['products','Qualidade de produtos','kflow_product_quality'], rfq: ['rfq','Cotações / RFQ'], portal: ['supplier_portal','Portal Fornecedor'], comparison: ['comparison','Mapa Comparativo'], orders: ['orders','Ordens de Compra','kflow_order_board'], workload:['approval','Carga de Equipe','kflow_workload'], receipts: ['receipts','Regularização da NF','kflow_incoming']}},
+            {label: 'Finanças', icon: 'cash-coin', items: {entries: ['finance_entries','Lançamentos','kflow_payables'], financeApproval: ['finance_approve','Aprovações financeiras','kflow_payable_approvals'], payments: ['payments','Pagamentos']}}
+        ] %}
+        {% set visible = false %}{% for item in group.items %}{% if (item[2]|default('') == 'kflow_portal_approvals' and (kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360'])) or (item[2]|default('') != 'kflow_portal_approvals' and kflow_can(item[0])) %}{% set visible = true %}{% endif %}{% endfor %}
+        {% set groupOpen = false %}{% for view,item in group.items %}{% set legacy = view in ['requisicao','solicitacao','aprovacao'] %}{% set directRoute = item[2]|default('') %}{% if (directRoute and (route == directRoute or (view == 'needs' and route == 'kflow_product_need'))) or (legacy and pathInfo ends with '/'~view) or (route == 'kflow_procurement' and app.request.attributes.get('view') == view) %}{% set groupOpen = true %}{% endif %}{% endfor %}
+        {% if visible %}<div class="kflow-nav__group {{ groupOpen ? 'is-open' }}"><button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="{{ groupOpen ? 'true' : 'false' }}"><span><i class="bi bi-{{ group.icon }}"></i><span>{{ group.label }}</span></span><i class="bi bi-chevron-down"></i></button><div class="kflow-nav__submenu">{% for view,item in group.items %}{% if (item[2]|default('') == 'kflow_portal_approvals' and (kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360'])) or (item[2]|default('') != 'kflow_portal_approvals' and kflow_can(item[0])) %}{% set legacy = view in ['requisicao','solicitacao','aprovacao'] %}{% set directRoute = item[2]|default('') %}<a href="{{ directRoute ? path(directRoute) : (legacy ? path('kflow_module', {module:view}) : path('kflow_procurement', {view:view})) }}" class="{{ (directRoute and (route == directRoute or (view == 'needs' and route == 'kflow_product_need'))) or (legacy and pathInfo ends with '/'~view) or (route == 'kflow_procurement' and app.request.attributes.get('view') == view) ? 'is-active' }}">{{ item[1] }}</a>{% endif %}{% endfor %}</div></div>{% endif %}
+        {% endfor %}
 
         <div class="kflow-nav__separator"></div>
-
-        {% if kflow_can('connections') %}<div class="kflow-nav__group is-open">
-            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="true">
+        {% set connectionOpen = route starts with 'kflow_erp_' %}
+        {% if kflow_can('connections') %}<div class="kflow-nav__group {{ connectionOpen ? 'is-open' }}">
+            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="{{ connectionOpen ? 'true' : 'false' }}">
                 <span><i class="bi bi-hdd-network"></i><span>Configurações de Conexão</span></span><i class="bi bi-chevron-down"></i>
             </button>
             <div class="kflow-nav__submenu">
@@ -51,12 +55,15 @@
             </div>
         </div>{% endif %}
 
-        {% if is_granted('ROLE_ADMIN') or kflow_can('intelligence') or kflow_can('data') or kflow_can('integrations') or kflow_can('ai') or kflow_can('operations') or kflow_can('governance') or kflow_can('platform') %}<div class="kflow-nav__group">
-            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="false">
-                <span><i class="bi bi-sliders2"></i><span>Configurações United</span></span><i class="bi bi-chevron-down"></i>
+        <div class="kflow-nav__separator"></div>
+        {% set settingsOpen = route in ['kflow_catalog_panel','kflow_documentation','kflow_company_groups','kflow_companies','kflow_users','kflow_operational_audit'] or route starts with 'app_admin_' %}
+        {% if is_granted('ROLE_ADMIN') or kflow_can('intelligence') or kflow_can('data') or kflow_can('integrations') or kflow_can('ai') or kflow_can('operations') or kflow_can('governance') or kflow_can('platform') %}<div class="kflow-nav__group {{ settingsOpen ? 'is-open' }}">
+            <button class="kflow-nav__group-toggle" type="button" data-sidebar-group aria-expanded="{{ settingsOpen ? 'true' : 'false' }}">
+                <span><i class="bi bi-sliders2"></i><span>Configuração United Ati</span></span><i class="bi bi-chevron-down"></i>
             </button>
             <div class="kflow-nav__submenu">
-                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('kflow_companies') }}" class="{{ route starts with 'kflow_compan' ? 'is-active' }}">Empresas</a><a href="{{ path('kflow_users') }}" class="{{ route starts with 'kflow_users' ? 'is-active' }}">Usuários</a>{% endif %}
+                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('kflow_catalog_panel') }}" class="{{ route=='kflow_catalog_panel'?'is-active' }}">Indicadores e atualização do ERP</a><a href="{{ path('kflow_companies') }}" class="{{ route starts with 'kflow_compan' ? 'is-active' }}">Empresas</a><a href="{{ path('kflow_users') }}" class="{{ route starts with 'kflow_users' ? 'is-active' }}">Usuários</a>{% endif %}
+                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('kflow_company_groups') }}" class="{{ route == 'kflow_company_groups' ? 'is-active' }}">Grupos de empresas</a>{% endif %}
                 {% if kflow_can('intelligence') %}<a href="{{ path('app_admin_intelligence_hub') }}">Inteligência</a>{% endif %}
                 {% if kflow_can('data') %}<a href="{{ path('app_admin_data_hub') }}">Dados</a>{% endif %}
                 {% if kflow_can('integrations') %}<a href="{{ path('app_admin_integrations_hub') }}">Integrações</a>{% endif %}
@@ -64,6 +71,8 @@
                 {% if kflow_can('operations') %}<a href="{{ path('app_admin_operations_hub') }}">Operações</a>{% endif %}
                 {% if kflow_can('governance') %}<a href="{{ path('app_admin_governance_hub') }}">Governança</a>{% endif %}
                 {% if kflow_can('platform') %}<a href="{{ path('app_admin_platform_hub') }}">Plataforma</a>{% endif %}
+                {% if kflow_is_admin() %}<a href="{{ path('kflow_documentation') }}" class="{{ route == 'kflow_documentation' ? 'is-active' }}"><i class="bi bi-book" aria-hidden="true"></i> Documentação</a>{% endif %}
+                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('kflow_operational_audit') }}" class="{{ route == 'kflow_operational_audit' ? 'is-active' }}"><i class="bi bi-shield-check" aria-hidden="true"></i> Auditoria</a>{% endif %}
             </div>
         </div>{% endif %}
 

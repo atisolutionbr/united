@@ -1,0 +1,102 @@
+<h1 id="integracoes-bd-api-e-webservice">3. Integrações BD, API e WebService</h1>
+<h2 id="principios-comuns">Princípios comuns</h2>
+<p>Conectar significa configurar endpoint, credenciais e contrato. Não significa copiar o banco do cliente para a plataforma. O ERP é selecionado por empresa; os perfis BD, API e WS ficam separados dentro da conexão.</p>
+<p>Ativar um cartão habilita a conexão no contexto da plataforma. Não prova que a origem esteja disponível. Testar transporte, ler dados e gravar dados são verificações diferentes.</p>
+<h2 id="banco-de-dados">Banco de dados</h2>
+<p>Campos principais: driver, servidor IP/DNS, porta, banco, usuário e senha. O botão <strong>Testar conexão</strong> envia POST a <code>/kflow/erp/{erp}/database/test</code>; salvar usa a rota de conexão. A etapa de metadados deve trabalhar sobre o mesmo perfil salvo.</p>
+<table>
+<thead>
+<tr>
+<th>Opção</th>
+<th>Implementação identificada</th>
+<th>Limitação de ambiente</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SQL Server</td>
+<td>PDO DBLIB / FreeTDS, TDS 7.4</td>
+<td>Instalado na imagem verificada; confirmar TCP e compatibilidade SQL</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>PDO PGSQL</td>
+<td>Instalado; também utilizado pela base interna, com credenciais separadas</td>
+</tr>
+<tr>
+<td>MySQL / MariaDB</td>
+<td>DSN PDO MySQL e consultas de metadados</td>
+<td>A imagem verificada não declarou <code>pdo_mysql</code> instalado; <code>mysqlnd</code> sozinho não basta</td>
+</tr>
+<tr>
+<td>Oracle</td>
+<td>DSN OCI e consultas USER_TABLES/USER_TAB_COLUMNS</td>
+<td>Requer driver/cliente compatíveis e homologação das consultas</td>
+</tr>
+<tr>
+<td>Firebird</td>
+<td>DSN PDO Firebird e consultas RDB$</td>
+<td>Requer extensão; paginação e consultas genéricas precisam de homologação</td>
+</tr>
+<tr>
+<td>MongoDB</td>
+<td>Opção na interface</td>
+<td><code>open()</code> é PDO e lança erro; não há conector MongoDB funcional equivalente neste caminho</td>
+</tr>
+</tbody>
+</table>
+<p>Não anunciar suporte universal apenas porque o nome está no seletor. Os catálogos de produtos/clientes e a sanitização ainda contêm SQL especializado; a compatibilidade deve ser testada por operação e driver.</p>
+<h3 id="rede-e-sql-server">Rede e SQL Server</h3>
+<ol>
+<li>Confirmar que o serviço correto está iniciado.</li>
+<li>Confirmar escuta TCP e porta efetiva da instância.</li>
+<li>Testar a partir do processo/container que executa o United Ati, não somente do PC do operador.</li>
+<li>Confirmar login SQL, acesso à base e permissões de metadados/SELECT.</li>
+<li>Mapear tabelas e campos; depois validar paginação e chaves.</li>
+</ol>
+<p>Sucesso de <code>sqlcmd -E</code> local prova autenticação Windows naquele contexto, não que <code>sa</code> ou outro login funcionará remotamente. <code>localhost</code> dentro de um container aponta para ele próprio. Instância nomeada e porta fixa precisam ser coerentes. Preferir conectividade privada controlada; não expor banco à internet como solução automática.</p>
+<h3 id="formulario-e-tabela">Formulário e tabela</h3>
+<ol>
+<li>Salvar os dados de acesso e conferir o resultado.</li>
+<li>Em <strong>Formulário e tabela</strong>, selecionar o modelo e informar nome para adicionar formulário adicional.</li>
+<li>Selecionar o formulário e uma tabela descoberta na base.</li>
+<li>Em <strong>De/Para de campos</strong>, associar o campo da plataforma à coluna da origem.</li>
+<li>Preservar códigos e chaves compostas, especialmente empresa/filial + código.</li>
+<li>Abrir a tela do cadastro para conferir dados e paginação.</li>
+</ol>
+<p>Mapeamento de leitura não é contrato de escrita. Um SELECT funcionando não autoriza executar INSERT, UPDATE ou DELETE na mesma tabela.</p>
+<h3 id="limites-e-erros">Limites e erros</h3>
+<p>O acesso define timeout de conexão em torno de 3 s e, quando suportado, de consulta em 8 s. PostgreSQL aplica <code>statement_timeout</code>; SQL Server usa atributos DBLIB. Esses limites não têm comportamento idêntico em todos os drivers ou falhas de rede.</p>
+<p>As mensagens distinguem falta de driver, indisponibilidade, autenticação e consulta. Falha não deve apagar os vínculos. A conexão salva pode permanecer pendente; abrir outra tela não comprova sucesso do endpoint.</p>
+<h2 id="api-httpjson">API HTTP/JSON</h2>
+<p>Configurar endpoint base, modalidade de autenticação e token conforme o formulário. O caminho da operação no gateway deve começar com <code>/</code> e não pode ser URL absoluta ou <code>//host</code>. O gateway envia JSON, limita redirecionamentos e configura timeout de 8 s e duração total de 10 s.</p>
+<p>A opção <code>oauth_client</code> não deve ser interpretada como garantia de fluxo OAuth completo: revisar o código e o contrato do fornecedor antes de utilizar. Tokens Bearer e cabeçalho de API key são tratados pelo gateway.</p>
+<p>Para leitura de formulários, configurar operação, método HTTP, caminho da coleção, caminho do total e parâmetros de paginação. <code>RemoteFormCatalog</code> espera coleção paginada de até dez registros e total numérico não negativo.</p>
+<p>Exemplo conceitual de resposta, não contrato pré-configurado de ERP:</p>
+<pre><code class="language-json">{&quot;data&quot;:{&quot;items&quot;:[{&quot;codigo&quot;:&quot;P001&quot;,&quot;descricao&quot;:&quot;Produto exemplo&quot;}],&quot;total&quot;:1}}
+</code></pre>
+<p>Nesse exemplo, os caminhos seriam <code>data.items</code> e <code>data.total</code>; o de/para de cada linha usa <code>codigo</code> e <code>descricao</code>. Use o formato aceito pelo formulário de configuração e confira <code>ProcessGateway::readPath</code>/<code>putPath</code>. Não cadastrar caminhos arbitrários sem validar a estrutura real.</p>
+<h2 id="webservicesoap">WebService/SOAP</h2>
+<h3 id="conexao-geral">Conexão geral</h3>
+<p>Configurar nome, ambiente, URL/host, porta, usuário, senha e ativo. Os ambientes oferecidos representam Homologação, Produção, Teste, Desenvolvimento e Ambiente Avulso. A classificação é metadado; não altera automaticamente DNS, credenciais ou permissões do ERP.</p>
+<h3 id="catalogo-de-servicos">Catálogo de serviços</h3>
+<p>Cadastrar nome, endpoint, porta/método e situação de cada WS. Depois vincular o serviço ao formulário em <strong>Formulários e campos</strong>, mapear os campos e configurar a consulta/retorno. Um endpoint base não substitui a definição do serviço e da operação.</p>
+<p><code>RemoteFormCatalog</code> exige que o serviço vinculado esteja ativo. <code>ProcessGateway</code> utiliza <code>SoapClient</code>, WSDL, nome da operação, estilo de argumentos e caminhos opcionais de usuário/senha no payload. O fato de uma URL responder HTTP não confirma que o WSDL, a operação e o payload estejam corretos.</p>
+<h3 id="testes-de-conexao">Testes de conexão</h3>
+<p>Há teste geral e teste de serviço cadastrado. A implementação especializada <code>SeniorWebServiceManager::testConnection</code> considera resposta HTTP abaixo de 500 como transporte respondendo. Isso inclui situações que não comprovam autorização, como 401/403, e não deve ser usado como certificação de operação funcional. Sempre verificar o status, carregar o contrato e executar uma consulta de homologação.</p>
+<p>Teste de conexão não deve enviar cadastro real. A operação fiscal específica do Senior é outro caminho, implementado pelo manager, e precisa de contrato e dados reais homologados.</p>
+<h2 id="importacao-de-usuarios">Importação de usuários</h2>
+<p>Em <strong>Usuários</strong> da conexão, informar origem e campos de identificação/nome/e-mail e formato de senha quando aplicável. Selecionar somente os usuários autorizados e os menus permitidos. A importação provisiona contas da plataforma e vínculos com origem <code>erp</code>.</p>
+<p>Para API/WS, leitura de usuários passa por contrato remoto do gateway. Não há descoberta universal automática de usuários em qualquer serviço. Credenciais de administração do banco nunca devem ser usadas como senha da pessoa importada.</p>
+<h2 id="listas-pesquisaveis">Listas pesquisáveis</h2>
+<p><code>LookupCatalog</code> cobre Produto, Solicitante, Projeto, Fase, Depósito e Centro de custo. A origem pode ser tabela ou operação remota. Configurar código, descrição e, quando existir, código de barras e coluna da empresa.</p>
+<p>A pesquisa BD retorna páginas de até 25 opções; busca uma linha adicional para indicar próxima página. JavaScript cancela a pesquisa anterior. Selecionar um resultado válido é diferente de apenas digitar texto: o servidor verifica token, origem, valor e validade.</p>
+<h2 id="criacao-aprovacao-e-gravacao">Criação, aprovação e gravação</h2>
+<p><code>ProcessGateway</code> concentra contratos de operações externas. Para BD, valida identificadores, monta SQL parametrizado e exige chaves. Para API/WS, utiliza operação e caminhos de confirmação/recibo. Uma resposta HTTP 200 sem resultado de negócio configurado não é confirmação suficiente.</p>
+<p>Estados de documento: <code>draft</code> → <code>sending</code> → <code>sent</code> ou <code>unconfirmed</code>.</p>
+<p>Estados de gravação de cadastro: <code>review</code> → <code>sending</code> → <code>confirmed</code> ou <code>unconfirmed</code>.</p>
+<p>Timeout pode ocorrer depois de o ERP ter gravado. Consultar o ERP antes de preparar uma nova tentativa. A chave de requisição ajuda a correlacionar, mas a idempotência remota depende do contrato do ERP.</p>
+<h2 id="consulta-cadastral-cnpj">Consulta cadastral CNPJ</h2>
+<p>O código usa <code>CnpjWsRegistry</code> com o endpoint público CNPJ.ws. Normaliza razão social, fantasia, endereço, contatos, situação, data de atualização e lista de inscrições estaduais com UF e situação.</p>
+<p>A implementação aceita documento numérico com 14 dígitos. Não consulta CPF e não implementa integralmente validação de dígitos verificadores nesse serviço. Também não deve ser presumida compatibilidade com formatos alfanuméricos.</p>
+<p>O retorno é de um provedor externo; não é conexão direta autenticada à Receita Federal nem garantia de atualização instantânea. A disponibilidade da inscrição estadual depende do retorno do provedor. A comparação não altera o ERP automaticamente. Limites comerciais e condições atuais do provedor não foram auditados nesta documentação.</p>

@@ -1,0 +1,38 @@
+{% macro fields(data) %}
+{% if data %}<details class="my-2"><summary>Todos os campos do Senior</summary><dl class="row mt-2">{% for key,value in data %}{% if value is not same as('') %}<div class="col-6 col-md-3 text-break"><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endif %}{% endfor %}</dl></details>{% endif %}
+{% endmacro %}
+{% macro amount(n,scale=2) %}{{ n is null or n is same as('')?'—':(n|replace({',':'.'})|number_format(scale,',','.')) }}{% endmacro %}
+{% if error %}<p class="alert alert-warning">{{ error }}</p>{% endif %}
+{% set decisions={sent:'Enviada',confirmed:'Confirmada',failed:'Falha de envio',sending:'Enviando',unconfirmed:'Conferir ERP',pending:'Em aprovação',approved:'Aprovada',rejected:'Recusada'} %}
+<p class="text-secondary"><strong>{{ total }}</strong> {{ total==1?'ordem':'ordens' }} · Página {{ page }} de {{ pages }} · 20 por página · Mais recentes primeiro</p>
+{% for r in rows %}
+<details class="border rounded mb-2 p-3">
+<summary class="row align-items-center g-2" style="cursor:pointer">
+<span class="col-6 col-lg-2"><b class="kf-erp">{{ r.NUMOCP?'OC '~r.NUMOCP:'Portal #'~r.portal }}</b>
+<small class="d-block">{{ c.company.organization.name|default(c.company.name) }} · Filial {{ c.company.branchCode }}</small>
+<small class="d-block">{{ r.date|date('d/m/Y') }}</small></span>
+<span class="col-6 col-lg-3 text-break">{{ r.CODFOR|default('') }} {{ r.NOMFOR|default('Fornecedor não informado') }}<small class="d-block">Comprador · {{ r.CODUSU|default('') }} {{ r.NOMUSU|default('—') }}</small></span>
+<span class="col-6 col-lg-2"><span class="badge text-bg-{{ (r.portal is defined or r.fromPortal|default(false))?'success':'primary' }}">{{ (r.portal is defined or r.fromPortal|default(false))?'United Ati':'ERP' }}</span> · {{ r.lines|length }} itens</span>
+<span class="col-6 col-lg-2">
+{% if r.portal is defined %}
+{% set decision=r.approval|default('pending') %}
+<span class="badge text-bg-{{ decision=='approved'?'success':(decision=='rejected'?'danger':'warning') }}">{{ decision=='approved'?'Aprovada':(decision=='rejected'?'Recusada':'Não aprovada') }}</span><br>
+{% elseif r.SITAPR|default('') %}<span class="badge text-bg-{{ r.SITAPR=='APR'?'success':(r.SITAPR in ['REP','REJ']?'danger':'warning') }}">Aprovação ERP · {{ r.SITAPR }}</span><br>
+{% endif %}{{ r.SITOCP is defined ? r.SITOCP~' · '~states[r.SITOCP]|default('Outra situação') : decisions[r.status|default('')]|default('No portal') }}</span>
+<strong class="col-6 col-lg-2">{{ r.CODMOE is defined?'Moeda '~r.CODMOE:'R$' }} {{ _self.amount(r.VLRLIQ ?? null) }}</strong>
+<span class="col-6 col-lg-1 text-primary">Detalhes ▾</span></summary>
+<div class="mt-3">
+{% if r.portal is defined %}<a class="btn btn-outline-primary btn-sm" href="{{ path('kflow_document',{id:r.portal}) }}">Documento #{{ r.portal }} · {{ decisions[r.status]|default(r.status) }} · Ver histórico</a>{% endif %}
+{% if r.remote is defined %}
+<p class="mt-2">CPF/CNPJ · {{ r.CGCCPF|default('—') }} &nbsp; Condição de pagamento · {{ r.CODCPG|default('—') }} &nbsp; Frete · {{ _self.amount(r.VLRFRE|default(null)) }} &nbsp; Aprovação ERP · {{ r.SITAPR|default('—') }}</p>
+<p class="text-break">{{ r.OBSOCP|default('') }}</p>{% endif %}
+<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Item</th><th>Un.</th><th>Pedido</th><th>Recebido</th><th>Em aberto</th><th>Cancelado</th><th>Preço unitário</th><th>Líquido</th><th>Entrega</th><th>Situação</th></tr></thead>
+<tbody>{% for i in r.lines %}<tr><td><small>{{ i.type=='service'?'Serviço':'Produto' }}</small><br><b>{{ i.code }}</b> {{ i.CODDER|default(i.derivation|default('')) }} {{ i.description|default('') }} {{ i.CPLIPO|default(i.CPLISO|default('')) }}</td>
+<td>{{ i.UNIMED|default(i.unit|default('')) }}</td><td>{{ i.QTDPED|default(i.quantity|default('—')) }}</td><td>{{ i.QTDREC|default('—') }}</td><td>{{ i.QTDABE|default('—') }}</td><td>{{ i.QTDCAN|default('—') }}</td>
+<td>{{ _self.amount(i.PREUNI ?? i.estimated_unit_price ?? null,6) }}</td><td>{{ _self.amount(i.VLRLIQ ?? null) }}</td><td>{{ i.DATENT|default(i.delivery_date|default('—')) }}</td><td>{{ i.state|default('') }} {{ states[i.state|default(0)]|default('—') }}</td></tr>
+{% if i.raw is defined %}<tr><td colspan="10">{{ _self.fields(i.raw) }}</td></tr>{% endif %}
+{% else %}<tr><td colspan="10">Nenhum item disponível para exibição.</td></tr>{% endfor %}</tbody></table></div>
+{{ _self.fields(r.raw|default([])) }}</div></details>
+{% else %}<p>Nenhuma ordem encontrada.</p>{% endfor %}
+{% if pages>1 %}<nav class="d-flex flex-wrap gap-2 mt-3" aria-label="Páginas de ordens">
+{% for n in 1..pages %}{% if n==1 or n==pages or (n-page)|abs<=2 %}<button type="button" class="btn shadow-sm btn-{{ n==page?'success':'outline-primary' }}" data-page="{{ n }}" {{ n==page?'disabled' }}>{{ n }}</button>{% elseif (n-page)|abs==3 %}…{% endif %}{% endfor %}</nav>{% endif %}

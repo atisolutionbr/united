@@ -1,0 +1,6 @@
+<form data-derivation-probe action="{{ path('kflow_derivations') }}" method="get" class="mt-3">
+    <input type="hidden" name="form" value="configuration">
+    <div class="kflow-form-grid"><label>Código do produto<input class="form-control" name="code" maxlength="80" required placeholder="Informe o código no ERP"></label><div><button class="btn btn-outline-primary" type="submit">Consultar derivações</button></div></div>
+    <p class="mt-2" data-derivation-probe-status role="status">Consulta a configuração salva, sem alterar dados no ERP.</p>
+    <ul data-derivation-probe-results></ul>
+</form>

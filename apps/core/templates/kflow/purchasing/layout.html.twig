@@ -1,0 +1,14 @@
+{% extends 'base.html.twig' %}
+{% block page_title %}Layout · {{ title }}{% endblock %}
+{% block main %}
+<section class="kflow-surface"><h1>Personalizar {{ title }}</h1>
+<form method="post"><input type="hidden" name="_token" value="{{ csrf_token(token) }}">
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Campo</th><th>Exibição</th><th>Posição</th><th>Linha inteira</th></tr></thead>
+<tbody>{% for key,field in fields %}<tr><th scope="row">{{ field.label }}</th>
+<td><select class="form-select" aria-label="Exibição de {{ field.label }}" name="rules[{{ key }}][visibility]">{% for value,label in {optional:'Visível · opcional',required:'Visível · obrigatório',hidden:'Oculto'} %}<option value="{{ value }}" {{ field.visibility == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select></td>
+<td><input class="form-control" aria-label="Posição de {{ field.label }}" type="number" min="1" max="999" required name="rules[{{ key }}][position]" value="{{ field.position }}"></td>
+<td><input type="checkbox" aria-label="Linha inteira para {{ field.label }}" name="rules[{{ key }}][wide]" {{ field.wide ? 'checked' }}></td></tr>{% endfor %}</tbody></table></div>
+<button class="btn btn-primary">Salvar layout</button> <a class="btn btn-outline-primary" href="{{ path('kflow_documents',{kind:kind}) }}">Cancelar</a>
+</form></section>
+{% endblock %}

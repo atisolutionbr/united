@@ -113,17 +113,7 @@
             </div>
 
             {% if paginator.hasToPaginate %}
-                <nav class="mt-4" aria-label="Paginação da listagem">
-                    <ul class="pagination mb-0 justify-content-end">
-                        <li class="page-item {{ not paginator.hasPreviousPage ? 'disabled' }}">
-                            <a class="page-link" href="{{ path('app_admin_resource_index', {resource: resource, q: search, status: status, quality: quality, page: paginator.previousPage}) }}">Anterior</a>
-                        </li>
-                        <li class="page-item disabled"><span class="page-link">Página {{ paginator.currentPage }} de {{ paginator.lastPage }}</span></li>
-                        <li class="page-item {{ not paginator.hasNextPage ? 'disabled' }}">
-                            <a class="page-link" href="{{ path('app_admin_resource_index', {resource: resource, q: search, status: status, quality: quality, page: paginator.nextPage}) }}">Próxima</a>
-                        </li>
-                    </ul>
-                </nav>
+                {{ include('components/_numbered_pages.html.twig', {current: paginator.currentPage, last: paginator.lastPage, target: 'app_admin_resource_index', params: {resource: resource,q: search,status: status,quality: quality}, label: 'Recursos', hint: '', known: true}, with_context: false) }}
             {% endif %}
         </div>
     </section>

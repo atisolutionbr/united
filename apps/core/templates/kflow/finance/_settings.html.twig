@@ -1,0 +1,78 @@
+{% if unit.connection.company.id==kflow_active_company().id %}<a class="btn btn-outline-primary mb-3" href="{{ path('kflow_approval_levels',{kind:'finance'}) }}">Níveis e alçadas financeiras</a>{% else %}<p>Para alterar alçadas, selecione também esta filial no topo do portal.</p>{% endif %}
+<div class="fin-columns">
+    <article class="fin-panel">
+        <span class="kflow-eyebrow">1 · Classificação</span>
+        <h2>Cadastros da filial</h2>
+        <p>A categoria define o tipo de título, a conta financeira e a transação. O departamento define o centro de custo.</p>
+        <div class="fin-actions"><a class="btn btn-outline-primary" href="{{ path(route,{unit:selected,tab:'categories'}) }}">Categorias</a><a class="btn btn-outline-primary" href="{{ path(route,{unit:selected,tab:'departments'}) }}">Departamentos</a></div>
+        <p class="fin-note">Para títulos, selecione o fornecedor ao lançar. As alçadas financeiras definem os aprovadores. Sem alçada, vale o aprovador do colaborador.</p>
+    </article>
+    <article class="fin-panel">
+        <span class="kflow-eyebrow">2 · Colaboradores</span><h2>Aprova lançamentos financeiros</h2>
+        <p>Em Usuários, libere “Lançamentos financeiros” para quem registra despesas e “Aprova lançamentos financeiros” para quem decide. Vincule as duas pessoas a esta filial.</p>
+        <form method="post" class="fin-grid">
+            <input type="hidden" name="_token" value="{{ csrf }}">
+            <label class="fin-full">Colaborador
+                <select name="user_id" required class="form-select"><option value="">Selecione o autor</option>
+                {% for id,name in accounts.authors %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+            </label>
+            <label class="fin-full">Código do fornecedor deste colaborador no ERP
+                <input class="form-control" name="supplier" maxlength="{{ ctx.senior ? 9 : 40 }}" required>
+            </label>
+            <label class="fin-full">Aprovador financeiro
+                <select name="approver_id" required class="form-select"><option value="">Selecione outra pessoa</option>
+                {% for id,name in accounts.approvers %}<option value="{{ id }}">{{ name }}</option>{% endfor %}</select>
+            </label>
+            <small class="fin-full">Para reembolsos, o fornecedor e o centro de custo vêm do colaborador. Ao trocar de aprovador, os títulos pendentes passam para a nova fila.</small>
+            <div class="fin-full"><button class="btn btn-primary" name="action" value="employee">Salvar vínculo</button></div>
+        </form>
+        {% for link in links %}
+            <details><summary>{{ accounts.authors[link.user_id]|default('Rever acesso do colaborador') }} · {{ link.supplier }}</summary>
+                <p>Aprovador · {{ accounts.approvers[link.approver_id]|default('Rever acesso do aprovador') }}</p>
+                <form method="post"><input type="hidden" name="_token" value="{{ csrf }}"><input type="hidden" name="user_id" value="{{ link.user_id }}">
+                    <button class="btn btn-outline-danger" name="action" value="unlink">Desvincular colaborador</button>
+                </form>
+            </details>
+        {% endfor %}
+    </article>
+</div>
+<article class="fin-panel">
+    <span class="kflow-eyebrow">3 · Integração</span><h2>Destino após aprovação</h2>
+    {% if ctx.senior %}
+        <p><strong>Senior · {{ ctx.environment }} · {{ binding.create_operation }}</strong></p>
+        <p>{{ ctx.wsdl }}</p>
+        <form method="post" action="{{ path(route, {tab:'settings',unit:selected}) }}">
+            <input type="hidden" name="_token" value="{{ csrf }}">
+            <button class="btn btn-outline-primary" name="action" value="test_senior">Verificar contrato da Senior</button>
+            <p class="mt-2">Confere se o contrato da filial contém a operação de Contas a Pagar. Não cria títulos.</p>
+        </form>
+        <p class="fin-note">Contrato de Contas a Pagar derivado da conexão da filial. O envio usa o usuário de serviço já configurado. Confirme os códigos da categoria e o rateio no ERP antes de liberar despesas.</p>
+    {% else %}
+        <p>Use a conexão {{ ctx.method }} ativa e indique os campos de inclusão do título. Confira o contrato do ERP com o responsável financeiro.</p>
+        <form method="post" class="fin-grid">
+            <input type="hidden" name="_token" value="{{ csrf }}">
+            {% if ctx.method == 'webservice' %}
+                <label>Serviço salvo<select required class="form-select" name="service_id"><option value="">Escolha o WSDL</option>
+                {% for id,label in services %}<option value="{{ id }}" {{ binding.service_id|default('') == id ? 'selected' }}>{{ label }}</option>{% endfor %}</select></label>
+                <label><input type="checkbox" name="named" {{ binding.soap_style|default('') == 'named' ? 'checked' }}> Parâmetros nomeados</label>
+                {% for key,label in {soap_user_path:'Caminho do usuário',soap_password_path:'Caminho da senha',soap_encryption_path:'Caminho da criptografia'} %}
+                    <label>{{ label }}<input class="form-control" name="{{ key }}" value="{{ binding[key]|default('') }}" placeholder="Somente o nome do campo"></label>
+                {% endfor %}
+            {% endif %}
+            <label>{{ ctx.method == 'database' ? 'Tabela de integração' : (ctx.method == 'api' ? 'Rota POST da API' : 'Operação SOAP') }}
+                <input class="form-control" name="target" required value="{{ binding.create_operation|default(binding.table|default('')) }}">
+            </label>
+            {% if ctx.method != 'database' %}
+                {% for key,label in {payload_path:'Raiz do envio (opcional)',success_path:'Campo de confirmação',success_value:'Valor de sucesso',number_path:'Campo do número retornado'} %}
+                    <label>{{ label }}<input class="form-control" name="{{ key }}" value="{{ binding[key]|default('') }}" {{ key != 'payload_path' ? 'required' }}></label>
+                {% endfor %}
+                <label><input type="checkbox" name="br_date" {{ binding.date_format|default('') == 'd/m/Y' ? 'checked' }}> Enviar datas em DD/MM/AAAA</label>
+            {% endif %}
+            <strong class="fin-full">Campos de destino</strong>
+            {% for key,label in fields %}
+                <label>{{ label }}<input class="form-control" name="mapping[{{ key }}]" value="{{ binding.mapping[key]|default('') }}" required></label>
+            {% endfor %}
+            <div class="fin-full"><button class="btn btn-primary" name="action" value="binding">Salvar integração financeira</button></div>
+        </form>
+    {% endif %}
+</article>

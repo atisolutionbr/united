@@ -1,0 +1,175 @@
+{% extends 'base.html.twig' %}
+{% set heading = queue ? 'Aprovações financeiras' : 'Lançamentos' %}
+{% block title %}United Ati · {{ heading }}{% endblock %}
+{% block page_title %}{{ heading }}{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="/levels.css?v={{ kflow_release().build }}"><link rel="stylesheet" href="/finance.css?v={{ kflow_release().build }}">{% endblock %}
+{% block main %}
+<section class="fin">
+    <header class="kflow-page-heading">
+        <div><span class="kflow-eyebrow">Finanças · Contas a pagar</span><h1>{{ heading }}</h1>
+        {% if ctx is defined %}
+            <p>{{ unit.name }} · Filial {{ ctx.branch }} · {{ unit.connection.erpName }}</p>
+        {% endif %}</div>
+        {% if ctx is defined %}<strong class="fin-env">{{ ctx.environment }}</strong>{% endif %}
+        {% if queue and kflow_govern() and ctx is defined and unit.connection.company.id==kflow_active_company().id %}<a class="btn btn-outline-primary" href="{{ path('kflow_approval_levels',{kind:'finance'}) }}">Níveis e alçadas</a>{% endif %}
+    </header>
+    {% if problem is defined %}
+        <div class="alert alert-warning">{{ problem }}</div>
+    {% else %}
+        <nav class="fin-tabs" aria-label="Contas a pagar">
+            {% if queue and (kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360']) %}<a href="{{ path('kflow_portal_approvals') }}">Compras</a>{% endif %}
+            {% set tabs = queue ? {pending:'Para aprovar',history:'Consulta'} : {titles:'Títulos'} %}
+            {% if not queue %}
+                {% if admin %}{% set tabs = tabs|merge({categories:'Categorias',departments:'Departamentos'}) %}{% endif %}
+                {% set tabs=tabs|merge({history:'Consulta',new:'Reembolso'}) %}
+                {% if admin %}{% set tabs = tabs|merge({settings:'Parâmetros'}) %}{% endif %}
+                {% if kflow_can('finance_approve') %}<a class="ms-auto order-last" href="{{ path('kflow_payable_approvals',{unit:selected}) }}">Aprovações financeiras</a>{% endif %}
+            {% endif %}
+            {% for key,label in tabs %}
+                <a href="{{ path(route,{unit:selected,tab:key}) }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        {% if error %}<div role="alert" class="alert alert-danger">{{ error }}</div>{% endif %}
+        {% set csrf = csrf_token(token) %}
+        {% if tab in ['titles','categories','departments'] %}
+            {% include 'kflow/finance/_entry.html.twig' %}
+        {% elseif tab == 'settings' %}
+            {% include 'kflow/finance/_settings.html.twig' %}
+        {% elseif tab == 'new' %}
+            <div class="fin-columns">
+                <article class="fin-panel">
+                    <span class="kflow-eyebrow">Reembolso ao colaborador</span>
+                    <h2>Qual foi a despesa?</h2>
+                    {% if not employee or not categories or not binding %}
+                        <div class="alert alert-warning">
+                            {% if not categories %}<p>Cadastre pelo menos uma categoria ativa.</p>{% endif %}
+                            {% if not employee %}<p>Falta vincular seu fornecedor e o aprovador financeiro.</p>{% endif %}
+                            {% if not binding %}<p>Falta configurar a integração de títulos a pagar.</p>{% endif %}
+                            {% if admin %}<a href="{{ path(route,{unit:selected,tab:'settings'}) }}">Abrir parâmetros da filial</a>{% else %}Peça ao KAdmin para concluir os parâmetros desta filial.{% endif %}
+                        </div>
+                    {% else %}
+                        {% if previous %}<p class="alert alert-info">Revisão do lançamento #{{ previous.id }}. Motivo da recusa — {{ previous.reason }}. Confira os campos. O reenvio volta ao primeiro nível.</p>{% endif %}
+                        <form method="post" enctype="multipart/form-data" action="{{ path(route, previous ? {tab:'new',unit:selected,revise:previous.id} : {tab:'new',unit:selected}) }}" class="fin-grid">
+                            {% if previous %}<input type="hidden" name="previous_id" value="{{ previous.id }}">{% endif %}
+                            <input type="hidden" name="_token" value="{{ csrf }}">
+                            <input type="hidden" name="nonce" value="{{ nonce }}">
+                            <label class="fin-full">Categoria
+                                <select class="form-select" name="category" required>
+                                    <option value="">Escolha o motivo da despesa</option>
+                                    {% for cat in categories %}
+                                        {% set choice = cat.id ~ '-' ~ cat.revision %}
+                                        <option value="{{ choice }}" {{ old.category|default('') == choice ? 'selected' }}>{{ cat.name }} · Conta {{ cat.account }} · Tipo {{ cat.title_type }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label>Número do título
+                                <input class="form-control" required name="reference" maxlength="{{ ctx.senior ? 15 : 40 }}" placeholder="Nº do comprovante" value="{{ old.reference|default('') }}">
+                            </label>
+                            <label>Valor (R$)
+                                <input class="form-control" required name="amount" inputmode="decimal" placeholder="0,00" maxlength="22" value="{{ old.amount|default('') }}">
+                            </label>
+                            <label>Emissão<input class="form-control" required type="date" name="issued" max="{{ today }}" value="{{ old.issued|default(today) }}"></label>
+                            <label>Vencimento previsto<input class="form-control" name="due" type="date" readonly value="{{ projectedDue }}"><small>O prazo é de D+{{ dueDays }} dias corridos a partir da aprovação final. A data será recalculada nessa etapa.</small></label>
+<label class="kf-file">Comprovante · PDF, JPG ou PNG<input class="form-control" type="file" name="attachment" accept="application/pdf,image/png,image/jpeg"><small>Até 5 MB. Disponível para conferência no United Ati. O contrato de títulos do Senior não prevê o envio do arquivo.</small></label>
+                            <label class="fin-full">Descrição da despesa
+                                <textarea class="form-control" name="description" maxlength="250" required rows="3" placeholder="Informe o motivo, o local e a referência da despesa.">{{ old.description|default('') }}</textarea>
+                            </label>
+                            <div class="fin-full"><button class="btn btn-primary" name="action" value="submit"><i class="bi bi-send"></i> {{ previous?'Reenviar para aprovação':'Enviar para aprovação' }}</button></div>
+                        </form>
+                    {% endif %}
+                </article>
+                <aside class="fin-panel">
+                    <span class="kflow-eyebrow">Dados do vínculo</span><h2>{{ app.user.fullName ?: app.user.userIdentifier }}</h2>
+                    <dl class="fin-facts">
+                        <div><dt>Fornecedor no ERP</dt><dd>{{ employee.supplier|default('Sem vínculo') }}</dd></div>
+                        <div><dt>Centro de custo</dt><dd>{{ center ?: 'Consultar no ERP ao salvar' }}</dd></div>
+                        <div><dt>Aprovador padrão sem alçadas</dt><dd>{{ approver ?: 'Sem vínculo' }}</dd></div>
+                    </dl>
+                    <p class="fin-note">Se houver alçadas, elas definem os aprovadores por valor. Após a última aprovação, o portal envia o título ao ERP. O pagamento continua sob responsabilidade do financeiro.</p>
+                </aside>
+            </div>
+        {% else %}
+            <section class="fin-panel ap-list">
+            {% if tab=='pending' %}<p>Somente a última aprovação gera o título no ERP. Confira cada despesa antes de aprovar.</p>{% endif %}
+            <form method="get" class="ap-actions">
+                <input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="unit" value="{{ selected }}">
+                <input name="q" type="search" aria-label="Pesquisar lançamentos" class="form-control" maxlength="90" placeholder="Título, documento, fornecedor, autor ou departamento" value="{{ q }}">
+                <button class="btn btn-outline-primary">Buscar</button><a href="{{ path(route,{unit:selected,tab:tab}) }}">Limpar</a>
+            </form>
+            <p class="ap-meta">{{ total }} registro(s) · Página {{ page }} de {{ max(1,(total/20)|round(0,'ceil')) }}</p>
+            {% for item in list %}
+                {% set data=item.snapshot.data %}{% set plan=item.snapshot.plan|default(null) %}
+                {% set level=plan?plan.index+1:1 %}{% set count=plan?plan.steps|length:1 %}
+                <details class="ap-entry">
+                <summary>
+                    <span><small>{{ item.department_id?'Título a pagar':'Reembolso' }} · {{ unit.name }} · {{ unit.branch }}</small><strong>{% if item.erp_number %}ERP {{ item.erp_number|upper }} · {% endif %}#{{ item.id }} · {{ item.reference }}</strong><small>Vence em {{ item.due_date|date('d/m/Y') }}</small></span>
+                    <span><b>{{ item.snapshot.supplier_name|default(item.snapshot.category) }}</b><small>{{ item.snapshot.name }} · {{ item.snapshot.author }}</small></span>
+                    <strong>R$ {{ item.amount|number_format(2,',','.') }}</strong>
+                    <span><b class="fin-status fin-{{ item.state }}">{{ states[item.state] }}</b><small>Nível {{ level }} de {{ count }}</small></span>
+                </summary>
+                <div class="ap-body">
+{% if item.attached %}<a class="btn btn-outline-primary" target="_blank" rel="noopener" href="{{ path('kflow_finance_file',{id:item.id,queue:queue?1:0}) }}">Ver comprovante</a>{% endif %}
+{% for e in item.snapshot.decisions|default([]) %}<p>Nível {{ e.level }} · {{ e.decision }} por {{ e.actor }} · {{ e.at|date('d/m/Y H:i','America/Sao_Paulo') }} {{ e.reason }}</p>{% endfor %}
+                        <p>{{ item.snapshot.name }} · {{ item.snapshot.author }} · {{ item.created_at|date('d/m/Y H:i','America/Sao_Paulo') }}</p>
+                        {% if not item.department_id %}<p class="fin-note">{{ data.description }}</p>{% endif %}
+                        <dl class="fin-facts">
+                            <div><dt>Nº do título</dt><dd>{{ item.reference }}</dd></div>
+                            <div><dt>Vencimento</dt><dd>{{ item.due_date|date('d/m/Y') }}</dd></div>
+                            <div><dt>Empresa / filial</dt><dd>{{ data.company }} / {{ data.branch }}</dd></div>
+                            <div><dt>Categoria</dt><dd>{{ item.snapshot.category }}</dd></div>
+                            {% if item.department_id %}<div><dt>Documento</dt><dd>{{ item.document }}</dd></div>
+                            <div><dt>Departamento</dt><dd>{{ item.snapshot.department.name }}</dd></div>{% endif %}
+                            <div><dt>Fornecedor</dt><dd>{{ item.supplier }} {{ item.snapshot.supplier_name|default('') }}</dd></div>
+                            <div><dt>Centro de custo</dt><dd>{{ data.cost_center }}</dd></div>
+                            <div><dt>Conta financeira</dt><dd>{{ data.account }}</dd></div>
+                            <div><dt>Tipo de título</dt><dd>{{ item.title_type }} {{ item.snapshot.title_label|default('') }}</dd></div>
+                            <div><dt>Emissão</dt><dd>{{ data.issued|date('d/m/Y') }}</dd></div>
+                            <div><dt>Transação</dt><dd>{{ data.transaction_code }}</dd></div>
+                            {% if item.department_id %}
+                            <div><dt>Forma de pagamento</dt><dd>{{ paymentMethods[item.snapshot.payment_method|default('')]|default('Não informada') }}</dd></div>
+                            {% for key,label in {bank:'Banco',agency:'Agência',bank_account:'Conta',pix_key:'Chave Pix',observation:'Observação'} %}
+                            {% if item.payment[key]|default('') is not same as('') %}<div><dt>{{ label }}</dt><dd>{{ item.payment[key] }}</dd></div>{% endif %}
+                            {% endfor %}
+                            {% endif %}
+                        </dl>
+                        {% for d in plan.trail|default([]) %}
+                        <p>Nível {{ d.level }} · {{ d.decision=='approved'?'Aprovado':'Recusado' }} por {{ d.actor }} em {{ d.at|date('d/m/Y H:i','America/Sao_Paulo') }}</p>
+                        {% endfor %}
+                        {% if not plan %}<p>Aprovador · {{ item.approver_name|default('Conta removida') }}{% if item.decided_at %} · {{ item.decided_at|date('d/m/Y H:i','America/Sao_Paulo') }}{% endif %}</p>{% endif %}
+                        {% if item.snapshot.previous_id|default(0) %}<p>Reenvio do lançamento #{{ item.snapshot.previous_id }}.</p>{% endif %}
+                        {% if item.successor %}<p>Reenviado como lançamento #{{ item.successor }}.</p>
+                        {% elseif not queue and item.state=='rejected' %}
+                            <a class="btn btn-outline-primary" href="{{ path(route,{unit:selected,tab:(item.department_id?'titles':'new'),revise:item.id}) }}">Revisar e reenviar para aprovação</a>
+                        {% endif %}
+                        {% if item.finished_at %}<p>Fim da tentativa de envio · {{ item.finished_at|date('d/m/Y H:i:s','America/Sao_Paulo') }}</p>{% endif %}
+                        {% if item.state=='pending' %}<p class="fin-note">Aguardando aprovação · {{ item.waiting|join(' ou ') ?: 'Confira os responsáveis na configuração' }}</p>{% endif %}
+                        {% if item.reason %}<p class="fin-note">{% if item.state=='rejected' %}Motivo da recusa · {% endif %}{{ item.reason }}</p>{% endif %}
+                        {% if item.erp_number %}<strong class="text-success">Número no ERP · {{ item.erp_number }}</strong>{% endif %}
+                        {% if queue and item.state=='held' and item.approver_id==app.user.id %}
+                            <form method="post" action="{{ path(route,{unit:selected,tab:'history',page:page,q:q}) }}">
+                                <input type="hidden" name="_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ item.id }}">
+                                <button class="btn btn-primary" name="action" value="release_held">Enviar após configurar kflow360</button>
+                            </form>
+                        {% endif %}
+                        {% if tab == 'pending' %}
+                            <form class="fin-line" method="post" action="{{ path(route,{unit:selected,tab:'pending',page:page,q:q}) }}">
+                                <input type="hidden" name="step" value="{{ plan.token|default('') }}">
+                                <input type="hidden" name="_token" value="{{ csrf }}"><input type="hidden" name="id" value="{{ item.id }}">
+                                <input type="text" name="reason" required maxlength="500" class="form-control" placeholder="Motivo da recusa">
+                                <button class="btn btn-outline-danger" name="action" value="reject">Recusar</button>
+                                <button class="btn btn-primary" formnovalidate name="action" value="approve">{{ level==count?'Aprovar e gerar título':'Aprovar e avançar' }}</button>
+                            </form>
+                        {% endif %}
+                    </div></details>
+                {% else %}
+                    <article class="fin-panel"><h2>{{ tab == 'pending' ? 'Nenhuma despesa para aprovar' : 'Sem lançamentos neste histórico' }}</h2><p>Confira a filial e o ERP no topo da página.</p></article>
+                {% endfor %}
+            </section>
+            {% if more or page > 1 %}
+                {{ include('components/_numbered_pages.html.twig', {current: page, last: page + (more ? 1 : 0), target: route, params: {unit:selected,tab:tab,q:q}, label: 'Aprovações financeiras', hint: '', known: false}, with_context: false) }}
+            {% endif %}
+        {% endif %}
+    {% endif %}
+</section>
+{% endblock %}
+{% block javascripts %}<script src="/finance.js?v={{ kflow_release().build }}-directory3" defer></script>{% endblock %}

@@ -1,0 +1,169 @@
+<h1 id="operacao-implantacao-e-suporte">5. Operação, implantação e suporte</h1>
+<h2 id="separacao-de-ambientes">Separação de ambientes</h2>
+<p>O ambiente local validado utiliza containers <code>plataforma360-*</code> e atende na porta 3000. O projeto United tem containers separados e utiliza a porta 4300. Na produção verificada em 22/09, o United Ati também utiliza containers <code>plataforma360-*</code> por trás de um proxy HTTPS.</p>
+<p>A mesma VPS hospeda outra aplicação com banco próprio. Não reiniciar o host, Docker, Nginx compartilhado ou PostgreSQL do host como parte de uma atualização United Ati. Não executar o Compose local copiado sem conciliá-lo com a instalação real.</p>
+<p>Endereços SSH, nomes privados de base, caminhos de chave e acesso administrativo ficam no inventário operacional restrito, não nesta página. Nunca incluir senha em documentação, comando versionado, screenshot ou histórico de suporte.</p>
+<h2 id="configuracao-por-variavel">Configuração por variável</h2>
+<table>
+<thead>
+<tr>
+<th>Variável</th>
+<th>Finalidade / cuidado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>APP_ENV</code></td>
+<td>Ambiente Symfony; <code>prod</code> pode ser usado localmente para desempenho</td>
+</tr>
+<tr>
+<td><code>APP_DEBUG</code></td>
+<td>Desabilitar em produção</td>
+</tr>
+<tr>
+<td><code>APP_DEPLOYMENT_ENV</code></td>
+<td>Rótulo local/production exibido na interface; independente de APP_ENV</td>
+</tr>
+<tr>
+<td><code>APP_SECRET</code></td>
+<td>Segredo de aplicação e base da cifra de credenciais ERP; preservar</td>
+</tr>
+<tr>
+<td><code>DEFAULT_URI</code></td>
+<td>URL canônica para geração de URLs fora da requisição</td>
+</tr>
+<tr>
+<td><code>DATABASE_URL</code></td>
+<td>Base interna United Ati; não é endpoint Senior</td>
+</tr>
+<tr>
+<td><code>POSTGRES_DB/USER/PASSWORD</code></td>
+<td>Inicialização/conexão do PostgreSQL exclusivo da aplicação</td>
+</tr>
+<tr>
+<td><code>APP_PORT</code>, <code>POSTGRES_PORT</code>, <code>ADMINER_PORT</code></td>
+<td>Publicações locais; conferir conflitos antes de usar</td>
+</tr>
+<tr>
+<td><code>METABASE_*</code></td>
+<td>Serviço de relatórios, URLs e credenciais específicas</td>
+</tr>
+<tr>
+<td><code>MAILER_DSN</code></td>
+<td>Transporte de e-mail; presença da variável não comprova entrega</td>
+</tr>
+<tr>
+<td><code>CORS_ALLOW_ORIGIN</code></td>
+<td>Origens permitidas; evitar liberação ampla sem análise</td>
+</tr>
+<tr>
+<td><code>RAW_STORAGE_DIR</code></td>
+<td>Arquivos de ingestão; incluir na estratégia de backup quando utilizado</td>
+</tr>
+</tbody>
+</table>
+<p>Não copiar <code>.env</code> local para produção. A precedência de ambiente depende do bootstrap Symfony e das variáveis injetadas no container; verificar a configuração efetiva sem imprimir segredos.</p>
+<h2 id="verificacoes-locais-de-leitura">Verificações locais de leitura</h2>
+<p>Com o Docker disponível e a instalação real confirmada:</p>
+<pre><code class="language-powershell">docker ps --format &quot;{{.Names}} {{.Ports}}&quot;
+docker exec plataforma360-php php -v
+docker exec plataforma360-php php -m
+docker exec plataforma360-php php bin/console about --env=prod
+docker exec plataforma360-php php bin/console doctrine:migrations:status --env=prod
+</code></pre>
+<p>Inspecionar mounts antes de editar ou sincronizar. <code>start-local.ps1</code>, <code>sync-local.ps1</code> e <code>repair-local-runtime.ps1</code> pressupõem nomes/volumes que divergiram da instalação observada. Não executá-los como reparo universal. A inicialização correta precisa respeitar os dados e as portas existentes.</p>
+<h2 id="processo-de-publicacao">Processo de publicação</h2>
+<ol>
+<li>Registrar revisão/build, arquivos novos e mudanças de schema.</li>
+<li>Confirmar host, domínio, upstream, containers, mounts e base de destino.</li>
+<li>Medir a disponibilidade da aplicação compartilhada que deve permanecer intacta.</li>
+<li>Fazer backup consistente da base United Ati, código, assets, configurações e dependências.</li>
+<li>Preparar uma release em diretório separado, preservando segredos e uploads.</li>
+<li>Verificar compatibilidade do PHP/extensões e instalar dependências do lock.</li>
+<li>Executar lint de serviços/templates e simular migrations.</li>
+<li>Compilar Importmap, Sass e AssetMapper para a mesma versão do código.</li>
+<li>Aplicar migrations avaliadas e publicar somente a aplicação-alvo.</li>
+<li>Reconstruir cache Symfony e recarregar somente o PHP-FPM United Ati quando necessário.</li>
+<li>Validar HTTPS, build, login, assets, telas autenticadas e integração externa configurada.</li>
+<li>Registrar resultado, restrições e caminho de reversão; conferir novamente o serviço compartilhado.</li>
+</ol>
+<p>Comandos de referência para <strong>runtime já confirmado</strong>, não roteiro para executar sem preparo:</p>
+<pre><code class="language-sh">php bin/console lint:container --env=prod
+php bin/console lint:twig templates/kflow templates/security templates/components --env=prod
+php bin/console doctrine:migrations:migrate --env=prod --no-interaction --dry-run
+php bin/console importmap:install --env=prod
+php bin/console sass:build --env=prod
+php bin/console asset-map:compile --env=prod
+php bin/console cache:clear --env=prod --no-debug
+</code></pre>
+<p><code>cache:clear</code> modifica cache e pode aquecer serviços. Planejar sua execução no runtime correto. Alterar assinatura de construtor sem atualizar o container compilado já causou erro 500 neste projeto.</p>
+<h2 id="backup-e-recuperacao">Backup e recuperação</h2>
+<p>O backup precisa combinar base interna, <code>APP_SECRET</code>, ambiente, uploads/armazenamento necessário, revisão do código e dependências. Dump sem o segredo pode preservar registros mas impedir abrir credenciais dos ERPs.</p>
+<p><code>pg_restore --list</code> verifica leitura do catálogo do dump; não equivale a restauração testada. Periodicamente restaurar em ambiente descartável, validar empresas/vínculos e testar decriptação sem expor o valor das senhas.</p>
+<p>Em incidente, primeiro identificar se a falha está no código, schema, dependência, cache ou conectividade. Reverter código não reverte uma migration irreversível. Não restaurar backup por cima da operação compartilhada. Não executar <code>down -v</code>, fixtures ou scripts de reset em produção.</p>
+<h2 id="estado-do-deploy-automatizado">Estado do deploy automatizado</h2>
+<p>O workflow de deploy usa a branch <code>kflow360</code>, ambiente GitHub <code>production</code>, variáveis <code>DEPLOY_HOST</code>, <code>DEPLOY_USER</code>, <code>DEPLOY_PORT</code>, <code>DEPLOY_PATH</code> e segredo <code>DEPLOY_SSH_KEY</code>. A versão local acrescentou <code>DEPLOY_ENABLED=true</code> como condição.</p>
+<p>Há divergências de Compose/volumes em relação ao ambiente existente. O workflow não foi reabilitado durante a publicação manual de referência. Um checkout remoto também não inclui alterações locais não commitadas. Corrigir e homologar esse caminho antes de usá-lo para novas releases.</p>
+<p>Os scripts <code>stage-vps-build81.sh</code> e <code>publish-vps-build81.sh</code> registram uma operação específica; não são um pipeline genérico idempotente. Não reutilizar nomes de backup/release nem executar novamente sem revisão.</p>
+<h2 id="diagnostico-por-sintoma">Diagnóstico por sintoma</h2>
+<table>
+<thead>
+<tr>
+<th>Sintoma</th>
+<th>Investigar</th>
+<th>Evitar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Localhost recusa conexão</td>
+<td>Docker disponível, container Nginx, porta, conflito e processo escutando</td>
+<td>Alterar banco ou credenciais por tentativa</td>
+</tr>
+<tr>
+<td>Redireciona para host kflow</td>
+<td>Cabeçalho Location, success handler e proxy</td>
+<td>Usar URL iniciada por <code>//</code></td>
+</tr>
+<tr>
+<td>Erro 500 após cópia</td>
+<td>Log da exceção, DI compilada, assinatura, migration e vendor</td>
+<td>Apenas recarregar o navegador indefinidamente</td>
+</tr>
+<tr>
+<td>Logos ausentes</td>
+<td>URL, status, MIME, arquivo público, permissões e cache</td>
+<td>Trocar identidade sem conferir o caminho servido</td>
+</tr>
+<tr>
+<td>BD funciona no PC, não na VPS</td>
+<td>Rede a partir do runtime remoto, DNS, TCP, ACL e autenticação</td>
+<td>Presumir que acesso local comprova acesso remoto</td>
+</tr>
+<tr>
+<td>Teste funciona, consulta falha</td>
+<td>Perfil salvo, segredo, tabela/schema, SELECT, parâmetros</td>
+<td>Apagar os vínculos</td>
+</tr>
+<tr>
+<td>Card aparece e some</td>
+<td>CSS, localStorage, JavaScript e resposta HTML original</td>
+<td>Usar Personalizar/Cancelar como correção definitiva</td>
+</tr>
+<tr>
+<td>Dados antigos</td>
+<td>Chave/revisão de cache e atualização da origem</td>
+<td>Tratar cache como confirmação atual do ERP</td>
+</tr>
+<tr>
+<td>Envio incerto</td>
+<td>Estado local, recibo e consulta no ERP</td>
+<td>Retry automático de operação mutável</td>
+</tr>
+</tbody>
+</table>
+<h2 id="logs-e-observabilidade">Logs e observabilidade</h2>
+<p>Correlacionar horário, rota, usuário autorizado, empresa, conexão, build e identificador de operação. <code>kflow_process_audit</code> e os recibos oferecem rastreabilidade de negócio; logs PHP/Nginx mostram falhas de infraestrutura/renderização.</p>
+<p>Não registrar senha, token nem payload pessoal completo sem necessidade. Restrinja acesso a snapshots e dumps. <code>/health</code> retorna status da aplicação, não diagnóstico completo de dependências. HTTP 200 no login não comprova que os cadastros estejam conectados.</p>
+<h2 id="manutencao-do-manual-local">Manutenção do manual local</h2>
+<p>Executar <code>pwsh -File scripts/build-documentation.ps1</code> para atualizar recursos privados usados pela tela e o HTML consolidado. Depois validar o submenu e uma conta sem privilégio administrativo. O gerador não acessa a VPS, não executa migrations e não lê arquivos de ambiente.</p>

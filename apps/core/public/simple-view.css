@@ -1,0 +1,34 @@
+/* Operação diária. Os controles de acesso continuam no servidor. */
+.kf-simple .kflow-main { max-width: 1240px; margin-inline: auto; min-width: 0; width: 100%; }
+.kf-simple :is(.kflow-eyebrow,.purchase-stepper,.purchase-flow-preview,.purchase-review-grid,
+.purchase-step-card__heading p,.purchase-submit-bar strong,.purchase-step-card__heading>span:first-child,
+.purchase-step-card__title>span:first-child) { display:none; }
+.kf-simple :is(.purchase-step-card,.fin-panel,.kflow-surface) {
+  border:1px solid #dce5ec; border-radius:12px; box-shadow:0 2px 5px #17375208;
+  padding:clamp(14px,2vw,22px); min-width:0;
+}
+.kf-simple .btn { box-shadow:none; border-radius:8px; min-height:40px; }
+.kf-simple .kflow-main h1 { font-size:1.45rem; letter-spacing:-.02em; }
+.kf-simple .kflow-main h2 { font-size:1.05rem; }
+.kf-simple .purchase-submit-bar { background:#f3f8fc; color:#173752; flex-wrap:wrap; }
+.kf-simple .purchase-submit-bar p { color:#314f65; margin:0; }
+.kf-simple :is(.kf-shortcuts,.kf-stages) { display:flex; flex-wrap:wrap; gap:6px; padding:0; list-style:none; margin:0 0 14px; }
+.kf-simple :is(.kf-shortcuts a,.kf-stages li) { padding:10px 14px; font-weight:600; background:#eef5fb; color:#155577; text-decoration:none; border-radius:8px; }
+.kf-simple :is(.kf-shortcuts a:hover,.kf-shortcuts a:focus-visible,.kf-stages [aria-current]) {background:#146349;color:white;}
+.kf-simple :is(#document-identification,#document-items,#document-flow) { scroll-margin-top:96px; }
+.kf-simple .table td {vertical-align:middle;}
+@media(max-width:700px){
+ .kf-simple :is(.purchase-form-grid,.fin-grid,.purchase-item-dialog .purchase-form-grid) {grid-template-columns:minmax(0,1fr);}
+ .kf-simple :is(.purchase-form-grid,.fin-grid)>* {grid-column:1;min-width:0;}
+ .kf-simple .purchase-submit-bar>div {display:grid; width:100%; gap:8px;}
+ .kf-simple .kf-shortcuts a {padding:9px;font-size:.85rem;}
+}
+
+.kf-home-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.kf-home-actions a{padding:18px;background:white;border-radius:9px;border:1px solid #ccdce6;border-left:4px solid #3b771d;color:#134268;font-weight:650;text-decoration:none}
+.kf-home-actions a:is(:focus-visible,:hover){background:#e5f6f0}
+.kf-simple .table>:not(caption)>*>*{padding:.42rem .52rem;font-size:.89rem}
+.kf-simple .purchase-items__metrics>div{padding:.45rem .65rem;min-height:0}
+.kf-simple .purchase-items__metrics>div:last-child{display:none}
+.kf-simple .purchase-step-card{padding:14px}
+.kf-simple .purchase-registration .purchase-review-grid{display:none!important}

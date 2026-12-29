@@ -1,0 +1,31 @@
+{% extends 'base.html.twig' %}
+{% block title %}Grupos de empresas · United Ati{% endblock %}
+{% block page_title %}Grupos de empresas{% endblock %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">Configuração United Ati</span><h1>Grupos de empresas</h1></div><a class="btn btn-outline-primary" href="{{ path('kflow_company_groups') }}"><i class="bi bi-plus-lg"></i> Novo grupo</a></section>
+{% if error %}<div class="alert alert-warning" role="alert">{{ error }}</div>{% endif %}
+<section class="kflow-surface">
+<form method="post" data-company-group-form>
+    <input type="hidden" name="_token" value="{{ csrf_token('company-group-'~id) }}">
+    <h2>{{ id ? 'Editar grupo' : 'Novo grupo' }}</h2>
+    <label class="form-label" for="group-name">Nome do grupo</label><input id="group-name" class="form-control" name="name" maxlength="160" required value="{{ group.name|default('') }}">
+    <label class="form-check my-3"><input class="form-check-input" type="checkbox" name="active" value="1" {{ group is null or group.active ? 'checked' }}> Grupo ativo</label>
+    <label class="form-label" for="group-company-search">Empresas vinculadas</label>
+    <input id="group-company-search" type="search" class="form-control mb-3" placeholder="Pesquisar nome ou CNPJ" data-company-group-search>
+    <div style="max-height:320px;overflow:auto" class="mb-3">
+    {% for company in companies %}
+        {% set unavailable = company.group_id and company.group_id != id %}
+        <label class="form-check py-2" data-company-group-option>
+            <input class="form-check-input" type="checkbox" name="companies[]" value="{{ company.id }}" {{ company.id in selected ? 'checked' }} {{ unavailable ? 'disabled' }}>
+            <span>{{ company.name }} · {{ company.document ?: 'Sem CNPJ' }}</span>{% if unavailable %}<small> · {{ company.group_name }}</small>{% endif %}
+        </label>
+    {% else %}<p>Nenhuma empresa cadastrada.</p>{% endfor %}
+    </div>
+    <button class="btn btn-primary"><i class="bi bi-check-lg"></i> Salvar grupo</button>
+</form>
+</section>
+<section class="mt-4"><h2>Grupos cadastrados</h2><div class="table-responsive"><table class="table kflow-table"><thead><tr><th>Grupo</th><th>Empresas</th><th>Status</th><th></th></tr></thead><tbody>
+{% for item in groups %}<tr><td>{{ item.name }}</td><td>{{ item.members }}</td><td>{{ item.active ? 'Ativo' : 'Inativo' }}</td><td><a href="{{ path('kflow_company_groups',{id:item.id}) }}" class="btn btn-sm btn-outline-primary" aria-label="Editar {{ item.name }}"><i class="bi bi-pencil"></i></a></td></tr>{% else %}<tr><td colspan="4">Nenhum grupo cadastrado.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<script src="/company-groups.js" defer></script>
+{% endblock %}

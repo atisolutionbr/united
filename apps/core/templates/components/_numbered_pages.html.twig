@@ -1,0 +1,22 @@
+{# Only link to confirmed pages. Some ERP results expose only a continuation. #}
+{% set current = max(1, current) %}
+{% set last = max(current, last) %}
+{% set start = max(1, min(current - 2, last - 4)) %}
+{% set links = [current - 1]|merge(range(start, min(last, start + 4)))|merge([current + 1]) %}
+<nav class="kf-pages" aria-label="{{ label }}">
+    <span class="kf-pages__summary">Página {{ current }}{% if known %} de {{ last }}{% endif %}{% if hint %} · {{ hint }}{% endif %}</span>
+    <div class="kf-pages__strip">
+        {% for n in links %}
+            {% set step = loop.first or loop.last %}
+            {% set text = loop.first ? 'Anterior' : (loop.last ? 'Próxima' : 'Página ' ~ n) %}
+            {% set compact = not step and (n < max(1, min(current - 1, last - 2)) or n > max(1, min(current - 1, last - 2)) + 2) %}
+            {% if not step and n == current %}
+                <span class="kf-page" aria-current="page" aria-label="{{ text }}">{{ n }}</span>
+            {% elseif n < 1 or n > last %}
+                <span class="kf-page kf-page--step" aria-disabled="true" aria-label="{{ text }}">{{ loop.first ? '‹' : '›' }}</span>
+            {% else %}
+                <a class="kf-page{{ step ? ' kf-page--step' }}{{ compact ? ' kf-page--extra' }}" href="{{ path(target, params|merge({(key|default('page')):n})) }}{{ anchor|default('') }}" aria-label="{{ text }}" title="{{ text }}"{% if daily|default(false) %} data-history-page{% endif %}>{{ loop.first ? '‹' : (loop.last ? '›' : n) }}</a>
+            {% endif %}
+        {% endfor %}
+    </div>
+</nav>

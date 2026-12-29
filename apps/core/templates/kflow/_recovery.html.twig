@@ -1,2 +1,1 @@
-<p class="alert alert-info" data-erp-recovery role="status">A consulta será repetida automaticamente enquanto esta tela estiver aberta. Os vínculos continuam salvos.</p>
-<script type="module" src="{{ app.request.basePath }}/united-recovery.js?v={{ release.build }}"></script>
+<div class="alert alert-info d-flex align-items-center justify-content-between gap-3 flex-wrap" role="status"><span>{{ productData.error ?? serviceData.error ?? customerData.error ?? partyData.error ?? 'A origem não respondeu.' }}</span><a class="btn btn-sm btn-outline-primary" href="{{ path(app.request.attributes.get('_route'), app.request.query.all|merge(app.request.attributes.get('_route_params')|default({}))|merge({refresh: 1})) }}">Tentar novamente</a></div>

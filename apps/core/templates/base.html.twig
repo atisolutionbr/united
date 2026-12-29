@@ -5,18 +5,30 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{% block title %}United Ati{% endblock %}</title>
         <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
-        <link rel="manifest" href="{{ asset('manifest.webmanifest') }}">
+        {% set release = kflow_release() %}
+        <link rel="manifest" href="{{ asset('manifest.webmanifest') }}?v={{ release.build }}">
         <meta name="theme-color" content="#163f55">
         <meta name="mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-capable" content="yes">
-        <link rel="apple-touch-icon" href="/images/united-logo.png">
+        <meta name="apple-mobile-web-app-title" content="United Ati">
+        <meta name="application-name" content="United Ati">
+        <link rel="apple-touch-icon" sizes="180x180" href="/images/kflow-apple-180.png">
+        <script defer src="/kflow-pages.js?v={{ release.build }}"></script>
+        <script defer src="/kflow-install.js?v={{ release.build }}"></script>
         <link href="/vendor/bootstrap.min.css" rel="stylesheet">
         <link href="/vendor/bootstrap-icons.min.css" rel="stylesheet">
-        {% set release = kflow_release() %}
-        <link href="{{ asset('kflow.css') }}?v={{ release.build }}" rel="stylesheet">
+        <link rel="stylesheet" href="/operations.css?v={{ release.build }}">
+    <link href="{{ asset('kflow.css') }}?v={{ release.build }}" rel="stylesheet">
+                {% set simpleView = app.user and kflow_simple() %}
+        {% if simpleView %}<link rel="stylesheet" href="/simple-view.css?v={{ kflow_release().build }}">{% endif %}
         {% block stylesheets %}{% endblock %}
+        <script defer src="/catalog-totals.js?v={{ release.build }}"></script>
+        <script defer src="/catalog-quality.js?v={{ release.build }}"></script>
+        <script defer src="/product-derivations.js?v={{ release.build }}"></script>
+        <script defer src="/approval-reason.js?v={{ release.build }}"></script>
+    <script defer src="/document-feedback.js?v={{ release.build }}"></script>
     </head>
-    <body id="{% block body_id %}{% endblock %}" class="kflow-body {{ app.user ? 'kflow-shell' : 'kflow-login-shell' }}{% block body_class %}{% endblock %}">
+    <body id="{% block body_id %}{% endblock %}" class="kflow-body {{ simpleView ? "kf-simple" : "" }} {{ app.user ? 'kflow-shell' : 'kflow-login-shell' }}{% block body_class %}{% endblock %}">
         {% if app.user %}
             {% include 'components/_sidebar.html.twig' %}
         {% endif %}
@@ -37,11 +49,22 @@
                         {% if activeCompany and companies|length > 0 %}
                         <form action="{{ path('kflow_company_select', {company: activeCompany.id}) }}" method="post" class="kflow-company-select">
                             <input type="hidden" name="_token" value="{{ csrf_token('select-company-'~activeCompany.id) }}">
-                            <input type="hidden" name="redirect" value="{{ app.request.uri }}">
+                            {% set groups = {} %}
+                            {% for branch in companies %}
+                                {% set key = branch.organization ? 'org-'~branch.organization.id : 'single-'~branch.id %}
+                                {% if groups[key] is not defined %}{% set groups = groups|merge({(key): branch}) %}{% endif %}
+                            {% endfor %}
+                            {% set currentGroup = activeCompany.organization ? 'org-'~activeCompany.organization.id : 'single-'~activeCompany.id %}
                             <label for="company-switch">Empresa</label>
-                            <select id="company-switch" onchange="this.form.action=this.options[this.selectedIndex].dataset.action; this.form.submit()">
-                                {% for company in companies %}<option value="{{ company.id }}" data-action="{{ path('kflow_company_select', {company: company.id}) }}" {{ company.id == activeCompany.id ? 'selected' }}>{{ company.name }}</option>{% endfor %}
+                            <select id="company-switch" onchange="this.form.action=this.selectedOptions[0].dataset.action; this.form.elements._token.value=this.selectedOptions[0].dataset.token; this.form.submit()">
+                                {% for key, branch in groups %}<option data-action="{{ path('kflow_company_select', {company: branch.id}) }}" data-token="{{ csrf_token('select-company-'~branch.id) }}" {{ key == currentGroup ? 'selected' }}>{{ branch.organization ? branch.organization.name : branch.name }}</option>{% endfor %}
                             </select>
+                            {% if activeCompany.organization %}
+                            <label for="branch-switch">Filial</label>
+                            <select id="branch-switch" onchange="this.form.action=this.selectedOptions[0].dataset.action; this.form.elements._token.value=this.selectedOptions[0].dataset.token; this.form.submit()">
+                                {% for branch in companies %}{% if branch.organization and branch.organization.id == activeCompany.organization.id %}<option data-action="{{ path('kflow_company_select', {company: branch.id}) }}" data-token="{{ csrf_token('select-company-'~branch.id) }}" {{ branch.id == activeCompany.id ? 'selected' }}>{{ branch.branchCode }} · {{ branch.name }}</option>{% endif %}{% endfor %}
+                            </select>
+                            {% endif %}
                         </form>
                         {% endif %}
                         {% set activeErp = kflow_active_erp() %}{% set availableErps = kflow_available_erps() %}
@@ -68,7 +91,37 @@
             {% endblock %}
         </div>
 
-        {% if app.user or app.request.pathInfo starts with '/login' %}<script type="module" src="{{ app.request.basePath }}/kflow.js?v={{ release.build }}"></script><script type="module" src="{{ app.request.basePath }}/united-lookups.js?v={{ release.build }}"></script>{% else %}{% block importmap %}{{ importmap('app') }}{% endblock %}{% endif %}
+        {% if app.user or app.request.pathInfo starts with '/login' %}
+            <script defer src="{{ app.request.basePath }}/kflow.js?v={{ release.build }}"></script>
+            <script defer src="{{ app.request.basePath }}/kflow-lookups.js?v={{ release.build }}"></script>
+            {% if app.request.pathInfo starts with '/kflow/users' %}<script defer src="{{ app.request.basePath }}/kflow-users.js?v={{ release.build }}"></script>{% endif %}
+        {% else %}
+            {% block importmap %}{{ importmap('app') }}{% endblock %}
+        {% endif %}
+        {% if app.user %}
+        <dialog id="kflow-navigation-progress" aria-label="Carregando" style="border:0;border-radius:12px;padding:1.25rem;color:#124166"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Carregando…</dialog>
+        <script>
+        (() => {
+            const progress = document.getElementById('kflow-navigation-progress');
+            const show = () => { if (!progress.open) { progress.show(); setTimeout(()=>progress.close(),3500); } };
+            window.addEventListener('beforeunload', show);
+            window.addEventListener('pageshow', () => progress.close());
+            progress.addEventListener('cancel', () => progress.close());
+        })();
+        </script>
+        {% endif %}
+        {% if app.user %}
+        <style>
+            .kflow-main .kflow-form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:1rem 1.25rem; align-items:start; }
+            .kflow-main .kflow-form-grid > * {min-width:0;}
+            .kflow-main .kflow-form-grid__wide {grid-column:1/-1;}
+            .kflow-main .form-control,.kflow-main .form-select {max-width:100%;}
+            .kflow-main .form-label {font-weight:600;line-height:1.4;}
+            .kflow-main .kflow-surface > summary {cursor:pointer;font-weight:650;}
+        </style>
+        {% endif %}
+        {% if app.user %}<script defer src="/operations.js?v={{ kflow_release().build }}"></script><script defer src="/movement-history.js?v={{ kflow_release().build }}"></script>{% endif %}
+        {% if app.user %}<link rel="stylesheet" href="/item-photos.css?v={{ kflow_release().build }}"><script defer src="/item-photos.js?v={{ kflow_release().build }}"></script>{% endif %}
         {% block javascripts %}{% endblock %}
     </body>
 </html>

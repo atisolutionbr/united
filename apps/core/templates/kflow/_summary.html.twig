@@ -1,0 +1,10 @@
+<div class="row g-2 mb-3" aria-label="Situação dos documentos">
+{% for key,value in board.counts %}
+<a class="col-6 col-md-4 col-xl-2 text-decoration-none" href="{{ path('kflow_dashboard',{kind:board.kind,q:board.q,status:board.state==key?'':key}) }}">
+    <div class="kflow-surface p-3 h-100 border {{ board.state==key?'border-primary' }}">
+        <small class="d-block text-muted">{{ board.states[key] }}</small>
+        <strong class="fs-4 {{ key in ['failed','rejected'] and value?'text-danger':(key in ['confirmed','approved']?'text-success':'text-primary') }}">{{ value }}</strong>
+    </div>
+</a>
+{% endfor %}
+</div>

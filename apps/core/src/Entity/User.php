@@ -35,6 +35,21 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     // It also prevents from making typo errors.
     final public const ROLE_USER = 'ROLE_USER';
     final public const ROLE_ADMIN = 'ROLE_ADMIN';
+    final public const ROLE_APPROVER = 'ROLE_APPROVER';
+
+    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    private array $approvalUserIds = [];
+
+    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    private array $managedUserIds = [];
+    public function getManagedUserIds(): array { return $this->managedUserIds; }
+    public function setManagedUserIds(array $ids): void { $this->managedUserIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn ($id) => $id > 0 && $id !== $this->id))); }
+
+    public function getApprovalUserIds(): array { return $this->approvalUserIds; }
+    public function setApprovalUserIds(array $ids): void
+    {
+        $this->approvalUserIds = array_values(array_unique(array_filter(array_map('intval', $ids), fn ($id) => $id > 0 && $id !== $this->id)));
+    }
 
     #[ORM\Id]
     #[ORM\GeneratedValue]

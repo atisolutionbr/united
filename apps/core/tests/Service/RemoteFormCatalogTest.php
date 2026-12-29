@@ -17,7 +17,8 @@ final class RemoteFormCatalogTest extends TestCase
     private function reader(MockHttpClient $http): RemoteFormCatalog
     {
         $cipher = new ConnectionSecretCipher('test');
-        return new RemoteFormCatalog(new ProcessGateway(new DatabaseSchemaInspector($cipher), $cipher, $http));
+        $gateway = new ProcessGateway(new DatabaseSchemaInspector($cipher), $cipher, new \App\Service\WebServiceTransport(), $http);
+        return new RemoteFormCatalog($gateway, new \App\Service\SeniorPartyDirectory($gateway, new \Symfony\Component\Cache\Adapter\ArrayAdapter()));
     }
     public function testApiReadsMappedFieldsAndPaginationDespiteUnavailableDatabase(): void
     {

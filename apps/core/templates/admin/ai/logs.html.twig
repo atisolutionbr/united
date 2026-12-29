@@ -1,5 +1,5 @@
 {% extends 'base.html.twig' %}
-{% block title %}Logs de IA — Governança — United{% endblock %}
+{% block title %}Logs de IA — Governança — United Ati{% endblock %}
 {% block body %}
 <div class="container-fluid py-4">
     <div class="row align-items-center mb-4">
@@ -105,13 +105,7 @@
         </div>
         {% if total_pages > 1 %}
         <div class="card-footer bg-transparent d-flex justify-content-center py-3">
-            <nav><ul class="pagination pagination-sm mb-0">
-                {% for p in 1..total_pages %}
-                <li class="page-item {% if p == page %}active{% endif %}">
-                    <a class="page-link" href="?page={{ p }}">{{ p }}</a>
-                </li>
-                {% endfor %}
-            </ul></nav>
+            {{ include('components/_numbered_pages.html.twig', {current: page, last: total_pages, target: app.request.attributes.get("_route"), params: app.request.query.all, label: 'Registros', hint: '', known: true}, with_context: false) }}
         </div>
         {% endif %}
     </div>

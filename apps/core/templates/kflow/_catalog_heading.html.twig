@@ -1,0 +1,26 @@
+{# Keep the links for enabled operations. Only administrators configure the integration. #}
+{% set admin = kflow_is_admin() %}
+<section class="kflow-page-heading kflow-catalog-head">
+    <div class="kflow-catalog-heading">
+        <h1>{{ catalogTitle }}</h1>
+        {% if activeErp %}<span class="kflow-catalog-source"><i class="bi bi-database" aria-hidden="true"></i> {{ activeErp }}</span>{% endif %}
+    </div>
+    <div class="kflow-page-actions kflow-catalog-tools" data-catalog-tools data-admin="{{ admin ? '1' : '0' }}" role="group" aria-label="Ações de {{ catalogTitle }}">
+        <a class="btn btn-primary" href="{{ path('kflow_write',{form:catalogForm,method:connectionMethod,action:'insert'}) }}"><i class="bi bi-plus-lg" aria-hidden="true"></i>Cadastrar</a>
+        <a class="btn btn-outline-primary" title="Consultar histórico" href="{{ path('kflow_movement_history',{status:catalogStatus,type:catalogForm}) }}"><i class="bi bi-clock-history" aria-hidden="true"></i>Consulta</a>
+        <button type="button" class="btn btn-outline-primary" data-catalog-toggle aria-controls="catalog-options" aria-expanded="false" hidden>Mais <i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+        <div id="catalog-options" class="kflow-catalog-options">
+            <button class="btn btn-outline-primary" type="button" data-erp-refresh-button><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Atualizar dados</button>
+            <a class="btn btn-outline-primary" href="{{ path('kflow_write',{form:catalogForm,method:connectionMethod,action:'update'}) }}">Enviar ajustes ao ERP</a>
+            {% if catalogForm in ['services','products'] %}
+                <a class="btn btn-outline-primary" href="{{ catalogForm == 'services' ? '#sanitization' : path('kflow_product_quality') }}">Sanitizar cadastro</a>
+            {% endif %}
+            {% if admin %}
+                <button class="btn btn-outline-primary" type="button" data-layout-customize="{{ layoutKey }}"><i class="bi bi-sliders" aria-hidden="true"></i>Personalizar</button>
+                <button class="btn btn-outline-secondary" type="button" data-layout-cancel="{{ layoutKey }}" hidden>Cancelar</button>
+                <a class="btn btn-outline-primary" href="{{ activeErp ? path('kflow_erp_connect', {erp:activeErp,method:connectionMethod,step:catalogForm=='services' and connectionMethod=='database' ? 'table':'mapping',form:catalogForm}) : path('kflow_erp_index') }}"><i class="bi bi-diagram-3" aria-hidden="true"></i>{{ activeErp ? 'Vínculos e campos' : 'Selecionar ERP' }}</a>
+            {% endif %}
+        </div>
+    </div>
+    {% if not activeErp %}<p>{{ admin ? 'Selecione um ERP para iniciar a consulta.' : 'Peça ao administrador para conferir a conexão desta filial.' }}</p>{% endif %}
+</section>

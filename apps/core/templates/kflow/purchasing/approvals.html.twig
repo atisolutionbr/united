@@ -1,7 +1,32 @@
 {% extends 'base.html.twig' %}
 {% block title %}United Ati · Aprovações{% endblock %}
 {% block page_title %}Aprovações{% endblock %}
+{% block stylesheets %}<link rel="stylesheet" href="/purchasing-approvals.css?v={{ kflow_release().build }}-approvals-v2">{% endblock %}
+{% block javascripts %}<script defer src="/purchasing-approvals.js?v={{ kflow_release().build }}-approvals-v2"></script>{% endblock %}
 {% block main %}
-<section class="kflow-page-heading"><div><span class="kflow-eyebrow">{{ erp }}</span><h1>Aprovações</h1><p>Selecione o processo para conferir os objetos pendentes e devolver sua decisão ao ERP.</p></div></section>
-<div class="kflow-erp-grid">{% for key, label in cards %}<article class="kflow-erp-card"><div class="kflow-erp-card__top"><span class="kflow-erp-card__mark"><i class="bi bi-check2-square fs-4 {{ loop.index is even ? 'text-primary' : '' }}" aria-hidden="true"></i></span></div><h2>{{ label }}</h2><p>{{ counts[key] }} origem(ns) de aprovação vinculada(s)</p><div class="mt-auto pt-3 position-relative"><a class="btn btn-primary w-100 mb-2" href="{{ path('united_approval_items', {process: key}) }}">Abrir pendências</a>{% if kflow_can('connections') %}<a class="btn btn-outline-primary w-100" href="{{ path('united_process_bindings', {process: key, purpose: 'approval'}) }}">Vincular tabelas / API / WS</a>{% endif %}</div></article>{% endfor %}</div>
+{% if kflow_is_admin() or 'ROLE_APPROVER' in app.user.roles or app.user.userIdentifier|lower in ['kadmin','kflow360'] %}<a class="btn btn-outline-primary mb-3" href="{{ path('kflow_portal_approvals') }}">Aprovações antes do ERP</a>{% endif %}
+<section class="kflow-page-heading approval-heading">
+    <div><span class="kflow-eyebrow">SUPRIMENTOS · {{ erp }}</span><h1>Análise de compras</h1><p>Confira os processos de compra antes da cotação.</p></div>
+    <a class="btn btn-primary" href="{{ path('kflow_procurement', {view: 'approvals'}) }}"><i class="bi bi-check2-square"></i> Abrir análise detalhada</a>
+</section>
+
+<section class="approval-stats" aria-label="Resumo de aprovações">
+    <article><span class="approval-stats__icon"><i class="bi bi-hourglass-split"></i></span><div><small>Pendências locais</small><strong>{{ procurement.total }}</strong><p>Requisições em análise</p></div></article>
+    <article><span class="approval-stats__icon"><i class="bi bi-cash-stack"></i></span><div><small>Valor estimado</small><strong>R$ {{ (localEstimatedTotal / 100)|number_format(2, ',', '.') }}</strong><p>Itens das pendências atuais</p></div></article>
+    <article><span class="approval-stats__icon"><i class="bi bi-diagram-3"></i></span><div><small>Decisão</small><strong>United Ati</strong><p>Registrada no portal</p></div></article>
+    <article><span class="approval-stats__icon"><i class="bi bi-shield-check"></i></span><div><small>Controle</small><strong>Auditável</strong><p>Decisão, responsável e data</p></div></article>
+</section>
+
+<section class="kflow-surface approval-local">
+    <div class="approval-local__heading"><div><span class="kflow-eyebrow">FILA INTERNA</span><h2>Requisições para análise</h2><p>As decisões em lote exigem uma justificativa e respeitam a revisão de cada processo.</p></div><label class="approval-filter"><i class="bi bi-search"></i><input class="form-control" type="search" placeholder="Filtrar por requisição, solicitante ou centro de custo" data-approval-filter></label></div>
+    {% if procurement.rows %}
+    <form method="post" action="{{ path('kflow_local_approvals_bulk') }}" data-approval-bulk>
+        <input type="hidden" name="_token" value="{{ csrf_token('local-approvals-bulk') }}">
+        <div class="approval-bulk-bar"><label class="d-flex gap-2 align-items-center"><input type="checkbox" data-approval-toggle-all> Selecionar visíveis</label><span data-approval-count>0 selecionada(s)</span><div><select class="form-select" name="decision" aria-label="Decisão em lote"><option value="approve">Aprovar selecionadas</option><option value="reject">Rejeitar selecionadas</option></select><button class="btn btn-primary"><i class="bi bi-check2-circle"></i> Aplicar decisão</button></div></div>
+        <label class="approval-bulk-note">Justificativa da decisão em lote<textarea class="form-control" name="note" maxlength="2000" required placeholder="Informe o motivo, escopo e referência da decisão."></textarea></label>
+        <div class="approval-local__records">{% for row in procurement.rows %}{% set s = row.state %}<article class="approval-record" data-approval-record data-approval-text="{{ ('REQ-'~row.document_id~' '~s.description~' '~s.requester~' '~s.cost_center)|lower }}"><label class="approval-record__select"><input type="checkbox" name="ids[]" value="{{ row.id }}" data-approval-check aria-label="Selecionar REQ-{{ row.document_id }}"></label><div class="approval-record__identity"><span class="kflow-eyebrow">REQ-{{ row.document_id }} · COMP-{{ row.id }}</span><h3>{{ s.description }}</h3><p>{{ s.requester }} · {{ s.cost_center ?: 'Centro de custo não informado' }} · {{ s.category ?: 'Sem categoria' }}</p></div><dl><div><dt>Itens</dt><dd>{{ s.items|default([])|length ?: 1 }}</dd></div><div><dt>Estimativa</dt><dd>R$ {{ ((s.estimated_total|default(s.unit * s.quantity)) / 100)|number_format(2, ',', '.') }}</dd></div><div><dt>Situação</dt><dd><span class="badge {{ s.status == 'analysis' ? 'text-bg-warning' : 'text-bg-light' }}">{{ s.status == 'analysis' ? 'Em análise' : 'Pendente' }}</span></dd></div></dl><a class="btn btn-sm btn-outline-primary" href="{{ path('kflow_procurement', {view: 'approvals', q: row.document_id}) }}#process-{{ row.id }}">Analisar</a></article>{% endfor %}</div>
+    </form>
+    {% else %}<div class="approval-empty"><i class="bi bi-check2-all"></i><h3>Nenhuma pendência local</h3><p>Novas requisições aparecerão aqui depois de passarem pelas validações do fluxo.</p></div>{% endif %}
+</section>
+
 {% endblock %}

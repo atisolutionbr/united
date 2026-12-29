@@ -42,27 +42,31 @@ final class SeniorPartyCatalog
 
             $mapping = is_array($binding['mapping'] ?? null) ? $binding['mapping'] : [];
             $selects = [
+                $this->select($mapping['status']??($type==='suppliers'?'SitFor':'SitTra'), 'Status', $columns),
                 $this->select($mapping[$type === 'suppliers' ? 'supplier_code' : 'carrier_code'] ?? $profile['code'], 'Code', $columns),
                 $this->select($mapping['name'] ?? $profile['name'], 'Name', $columns),
                 $this->select($mapping['document'] ?? $profile['document'], 'Document', $columns),
                 $this->select($mapping['state_registration'] ?? 'InsEst', 'StateRegistration', $columns),
                 $this->select($mapping['email'] ?? '', 'Email', $columns),
-                $this->select($profile['address'], 'Address', $columns),
-                $this->select($profile['city'], 'City', $columns),
-                $this->select($profile['state'], 'State', $columns),
+                $this->select($mapping['address']??$profile['address'], 'Address', $columns),
+                $this->select($mapping['city']??$profile['city'], 'City', $columns),
+                $this->select($mapping['state']??$profile['state'], 'State', $columns),
                 $this->select($mapping['phone'] ?? $profile['phone'], 'Phone', $columns),
-                $this->select($profile['updated'], 'UpdatedAt', $columns),
+                $this->select($mapping['updated_at']??$profile['updated'], 'UpdatedAt', $columns),
             ];
             $selects = array_merge(array_values(array_filter($selects)), IntegrationFields::selectedColumns($mapping, $columns));
-            $recordCount = (int) $pdo->query(sprintf('SELECT COUNT(*) FROM %s', $this->quoteTable($table)))->fetchColumn();
+            [$scope,$scopeValues]=CatalogCompanyScope::sql($settings,$mapping,$columns,$table);
+            $counter=$pdo->prepare('SELECT COUNT(*) FROM '.$this->quoteTable($table).' WHERE '.$scope);$counter->execute($scopeValues);
+            $recordCount = (int)$counter->fetchColumn();
             $perPage = max(1, min(50, $perPage));
             $pageCount = max(1, (int) ceil($recordCount / $perPage));
             $page = max(1, min($page, $pageCount));
             $order = $this->column($mapping[$type === 'suppliers' ? 'supplier_code' : 'carrier_code'] ?? $profile['code'], $columns) ?? array_values($columns)[0];
-            $statement = $pdo->query(sprintf(
-                'SELECT %s FROM %s ORDER BY [%s] OFFSET %d ROWS FETCH NEXT %d ROWS ONLY',
-                implode(', ', $selects), $this->quoteTable($table), $order, ($page - 1) * $perPage, $perPage,
+            $statement = $pdo->prepare(sprintf(
+                'SELECT %s FROM %s WHERE %s ORDER BY [%s] OFFSET %d ROWS FETCH NEXT %d ROWS ONLY',
+                implode(', ', $selects), $this->quoteTable($table), $scope, $order, ($page - 1) * $perPage, $perPage,
             ));
+            $statement->execute($scopeValues);
             $parties = $statement->fetchAll(\PDO::FETCH_ASSOC);
             foreach ($parties as &$party) {
                 foreach (['Code', 'Name', 'Document', 'StateRegistration', 'Email', 'Address', 'City', 'State', 'Phone', 'UpdatedAt'] as $field) {
@@ -71,14 +75,16 @@ final class SeniorPartyCatalog
             }
             unset($party);
 
-            $address = $this->column($profile['address'], $columns);
-            $missingAddressCount = null === $address ? 0 : (int) $pdo->query(sprintf("SELECT COUNT(*) FROM %s WHERE NULLIF(LTRIM(RTRIM([%s])), '') IS NULL", $this->quoteTable($table), $address))->fetchColumn();
+            $address = $this->column($mapping['address']??$profile['address'], $columns);
+            $missingAddressCount=0;
+            if($address!==null){$count=$pdo->prepare(sprintf("SELECT COUNT(*) FROM %s WHERE (%s) AND NULLIF(LTRIM(RTRIM([%s])), '') IS NULL",$this->quoteTable($table),$scope,$address));$count->execute($scopeValues);$missingAddressCount=(int)$count->fetchColumn();}
 
             return compact('parties', 'recordCount', 'page', 'perPage', 'pageCount', 'missingAddressCount') + [
                 'configured' => true,
                 'error' => null,
                 'sourceTable' => $table,
                 'staleCount' => 0,
+                'qualityFields'=>['missingAddress'=>$address!==null,'stale'=>$this->column($mapping['updated_at']??$profile['updated'],$columns)!==null],
             ];
         } catch (\Throwable $exception) {
             $this->logger->warning('Unable to read records from the Senior ERP.', ['type' => $type, 'exception' => $exception]);

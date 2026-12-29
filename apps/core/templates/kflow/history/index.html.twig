@@ -1,0 +1,27 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Consulta{% endblock %}
+{% block page_title %}Consulta de movimentos{% endblock %}
+{% block main %}
+<section class="kflow-page-heading"><div><span class="kflow-eyebrow">Histórico da plataforma</span><h1>Consulta</h1><p>Cadastros da empresa e movimentos da filial selecionada no topo. Datas e horas de Brasília. A lista respeita suas permissões.</p></div></section>
+{% if personalDrafts %}{% import 'kflow/purchasing/documents.html.twig' as drafts %}
+<details class="kflow-surface mb-3"><summary class="text-danger fw-bold">Meus rascunhos ({{ personalDrafts|length }})</summary>
+<p>Rascunhos privados da filial nesta operação, fora dos filtros dos documentos enviados. Abra para revisar e enviar para aprovação.</p>
+{% for d in personalDrafts %}<b>{{ types[d.kind]|default('Necessidade') }}</b>{{ drafts.resume(d,d.kind) }}{% endfor %}</details>{% endif %}
+<section class="kflow-surface">
+<form method="get" class="row g-3 mb-4">
+<div class="col-md-4"><label class="form-label" for="history-type">Processo</label><select class="form-select" id="history-type" name="type"><option value="">Todos</option>{% for key,label in types %}<option value="{{ key }}" {{ type == key ? 'selected' }}>{{ label }}</option>{% endfor %}</select></div>
+<div class="col-md-4"><label class="form-label" for="history-author">Usuário da plataforma</label><input class="form-control" id="history-author" name="author" value="{{ author }}" maxlength="191"></div>
+<div class="col-md-4"><label class="form-label" for="history-item">{{ {'products':'Produto','customers':'Cliente','suppliers':'Fornecedor','carriers':'Transportadora'}[type]|default('Produto / serviço ou cadastro') }}</label><input class="form-control" id="history-item" name="item" value="{{ filters.item }}" placeholder="Código ou descrição" maxlength="180"></div>
+{% if type in ['','requests','requisitions','purchase-orders'] %}<div class="col-md-4"><label class="form-label" for="history-requester">Requisitante</label><input class="form-control" id="history-requester" name="requester" value="{{ filters.requester }}" placeholder="Nome ou código no ERP" maxlength="180"></div>{% endif %}
+<div class="col-md-2"><label class="form-label" for="history-date-from">Data inicial</label><input class="form-control" type="date" id="history-date-from" name="date_from" value="{{ filters.date_from }}"></div>
+<div class="col-md-2"><label class="form-label" for="history-date-to">Data final</label><input class="form-control" type="date" id="history-date-to" name="date_to" value="{{ filters.date_to }}"></div>
+<div class="col-md-2"><label class="form-label" for="history-time-from">Hora inicial</label><input class="form-control" type="time" id="history-time-from" name="time_from" value="{{ filters.time_from }}"></div>
+<div class="col-md-2"><label class="form-label" for="history-time-to">Hora final</label><input class="form-control" type="time" id="history-time-to" name="time_to" value="{{ filters.time_to }}"></div>
+<div class="col-12 d-flex gap-2"><button class="btn btn-primary">Buscar</button><a class="btn btn-outline-secondary" href="{{ path('kflow_movement_history',{type:type}) }}">Limpar filtros</a></div>
+</form>
+<p>Total de registros: <strong>{{ total }}</strong></p>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Registro</th><th>Processo</th><th>Produto / cadastro</th><th>Requisitante</th><th>Número no ERP</th><th>Empresa / filial</th><th>ERP</th><th>Criado por</th><th>Data e hora</th><th>Situação</th><th></th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{% if row.erp_number|default('') %}<strong class="kf-erp">ERP {{ row.erp_number|upper }}</strong> · {% endif %}#{{ row.id }}</td><td>{{ types[row.type] }}</td><td>{{ row.item_label ?: '—' }}</td><td>{{ row.requester ?: '—' }}</td><td><strong>{{ row.erp_number|upper ?: '—' }}</strong></td><td>{{ row.company }} · {{ row.branch_code ?: row.branch }}</td><td>{{ row.erp_name }}</td><td>{{ row.actor_name ?: 'Usuário #'~row.actor_id }}</td><td>{{ row.created_at|date('d/m/Y H:i:s','America/Sao_Paulo') }}</td><td>{{ {'draft':'Rascunho','review':'Em análise','sending':'Enviando','sent':'Enviado','confirmed':'Confirmado','unconfirmed':'A conferir','failed':'Falha'}[row.status]|default(row.status) }}</td><td><a class="btn btn-sm btn-outline-primary" href="{{ path('kflow_movement_detail',{source:row.source,id:row.id}) }}">Ver histórico</a>{% if row.source=='document' and row.erp_name==kflow_active_erp() %}<a class="btn btn-sm btn-primary" href="{{ path('kflow_document',{id:row.id}) }}#{{ row.status=='Aprovado'?'envio-erp':'aprovacao' }}">{{ row.status=='Aprovado'?'Enviar ao ERP':'Ver documento' }}</a>{% endif %}{% if row.can_approve|default(false) and row.erp_name == kflow_active_erp() %}<a class="btn btn-sm btn-primary ms-1" href="{{ path('kflow_document',{id:row.id}) }}#aprovacao">Conferir aprovação</a>{% endif %}</td></tr>{% else %}<tr><td colspan="11">Nenhum movimento encontrado para os filtros e permissões atuais.</td></tr>{% endfor %}
+</tbody></table></div>
+{{ include('components/_numbered_pages.html.twig', {current: page, last: (total / 20)|round(0,'ceil'), target: 'kflow_movement_history', params: filters|merge({type:type,author:author}), label: 'Histórico', hint: '20 registros por página', known: true}, with_context: false) }}
+</section>{% endblock %}

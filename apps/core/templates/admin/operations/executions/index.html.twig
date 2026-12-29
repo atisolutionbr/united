@@ -40,13 +40,7 @@
       </table>
     </div>
     {% if total > limit %}
-    <div class="card-footer bg-white border-0 py-3 d-flex justify-content-between align-items-center">
-      <small class="text-muted">{{ total }} execuções · página {{ page }}</small>
-      <div class="btn-group btn-group-sm">
-        {% if page > 1 %}<a href="?page={{ page - 1 }}" class="btn btn-outline-secondary">← Anterior</a>{% endif %}
-        {% if (page * limit) < total %}<a href="?page={{ page + 1 }}" class="btn btn-outline-secondary">Próxima →</a>{% endif %}
-      </div>
-    </div>
+    {{ include('components/_numbered_pages.html.twig', {current: page, last: (total / limit)|round(0,'ceil'), target: app.request.attributes.get("_route"), params: app.request.query.all, label: 'Páginas', hint: total ~ ' execuções', known: true}, with_context: false) }}
     {% endif %}
   </div>
 </div>

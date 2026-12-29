@@ -1,0 +1,219 @@
+<h1 id="guia-de-desenvolvimento-e-manutencao">8. Guia de desenvolvimento e manutenção</h1>
+<h2 id="objetivo">Objetivo</h2>
+<p>Este capítulo é o ponto de entrada para quem precisa corrigir defeitos ou evoluir o United Ati. Ele descreve o fluxo de trabalho esperado, os limites entre camadas e a sequência mínima de validação. Antes de alterar integrações ou persistência, ler também <a href="/kflow/documentation/contratos-dados">Dados e contratos</a>.</p>
+<h2 id="ambiente-local">Ambiente local</h2>
+<p>O runtime oficial usa PHP 8.3, Symfony 7.4, PostgreSQL 16, Nginx e PHP-FPM. No Windows, o acesso ocorre por <code>http://localhost:3000</code> e a aplicação roda com <code>APP_ENV=prod</code> para reproduzir cache e desempenho próximos da produção.</p>
+<p>Arquivos operacionais principais:</p>
+<table>
+<thead>
+<tr>
+<th>Arquivo</th>
+<th>Finalidade</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docker-compose.yml</code></td>
+<td>Definição base dos serviços</td>
+</tr>
+<tr>
+<td><code>compose.local.yaml</code></td>
+<td>Portas e volumes exclusivos do ambiente local</td>
+</tr>
+<tr>
+<td><code>compose.production.yaml</code></td>
+<td>Sobrescritas de produção; não representa sozinho a VPS instalada</td>
+</tr>
+<tr>
+<td><code>scripts/start-local.ps1</code></td>
+<td>Inicialização local controlada</td>
+</tr>
+<tr>
+<td><code>scripts/sync-local.ps1</code></td>
+<td>Sincronização atômica do código e recarga do PHP-FPM</td>
+</tr>
+<tr>
+<td><code>scripts/repair-local-runtime.ps1</code></td>
+<td>Diagnóstico e recuperação do runtime local</td>
+</tr>
+<tr>
+<td><code>infra/php/performance.ini</code></td>
+<td>OPcache e realpath cache</td>
+</tr>
+<tr>
+<td><code>infra/php/kflow-pool.conf</code></td>
+<td>Pool PHP-FPM, timeouts e slowlog</td>
+</tr>
+</tbody>
+</table>
+<p>Não montar o checkout do OneDrive diretamente como código servido em produção. O runtime local usa volume Linux sincronizado porque milhares de leituras de metadados sobre NTFS/OneDrive degradam drasticamente o Symfony.</p>
+<h2 id="estrutura-de-uma-requisicao">Estrutura de uma requisição</h2>
+<ol>
+<li>Nginx resolve arquivo público ou encaminha somente <code>index.php</code> ao PHP-FPM.</li>
+<li>Symfony identifica a rota e inicia a sessão apenas quando necessário.</li>
+<li>O firewall carrega <code>User</code> e aplica <code>ROLE_USER</code>; rotas públicas são exceções explícitas.</li>
+<li>O controlador confirma permissão de menu com <code>KFlowAccess</code>.</li>
+<li>Empresa e ERP ativos são obtidos da sessão e revalidados contra vínculos ativos.</li>
+<li>Um serviço de domínio valida entrada, consulta PostgreSQL ou aciona uma integração.</li>
+<li>Twig produz HTML; JavaScript melhora interação, mas não deve ser a única fonte de dados essenciais.</li>
+<li>Operações relevantes escrevem auditoria e retornam resposta sem cache compartilhado.</li>
+</ol>
+<p>Um controlador não deve confiar em <code>company_id</code>, <code>connection_id</code> ou IDs de arquivos recebidos do navegador. Sempre recarregar o objeto dentro do escopo resolvido no servidor.</p>
+<h2 id="limites-entre-camadas">Limites entre camadas</h2>
+<table>
+<thead>
+<tr>
+<th>Camada</th>
+<th>Deve fazer</th>
+<th>Não deve fazer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Controller</td>
+<td>HTTP, autorização, CSRF, parsing superficial, resposta</td>
+<td>Montar SQL complexo, cifrar segredos ou conter regra de transição extensa</td>
+</tr>
+<tr>
+<td>Service</td>
+<td>Regra de negócio, integração, contratos, transações</td>
+<td>Renderizar HTML ou depender de elementos do DOM</td>
+</tr>
+<tr>
+<td>Entity</td>
+<td>Estado persistido e invariantes simples</td>
+<td>Abrir rede, ler sessão ou executar consultas globais</td>
+</tr>
+<tr>
+<td>Template</td>
+<td>Apresentação e estados visuais</td>
+<td>Autorizar ações ou decidir escopo de dados</td>
+</tr>
+<tr>
+<td>JavaScript</td>
+<td>Interação progressiva, busca e personalização</td>
+<td>Ser requisito para autorização, isolamento ou consistência</td>
+</tr>
+<tr>
+<td>Migration</td>
+<td>Evoluir schema de forma determinística</td>
+<td>Consultar ERP, depender de interface ou apagar histórico sem plano</td>
+</tr>
+</tbody>
+</table>
+<h2 id="como-criar-uma-tela-de-negocio">Como criar uma tela de negócio</h2>
+<ol>
+<li>Definir identificador de permissão e seção do menu.</li>
+<li>Criar rota com métodos HTTP explícitos e <code>#[IsGranted('ROLE_USER')]</code>.</li>
+<li>Resolver usuário, empresa e ERP por <code>KFlowAccess</code>.</li>
+<li>Para ações POST, validar CSRF antes de processar entrada.</li>
+<li>Mover validações reutilizáveis para serviço puro quando possível.</li>
+<li>Persistir em transação quando houver mais de uma escrita relacionada.</li>
+<li>Registrar auditoria sem segredos com <code>OperationalAudit</code>.</li>
+<li>Retornar estados distintos para não configurado, vazio, indisponível e concluído.</li>
+<li>Adicionar template responsivo e item de menu condicionado pela mesma permissão.</li>
+<li>Cobrir acesso autorizado, negado, escopo incorreto, entrada inválida e sucesso.</li>
+</ol>
+<h2 id="como-acrescentar-um-formulario-integravel">Como acrescentar um formulário integrável</h2>
+<p>Formulários padrões pertencem a <code>ErpConnectionProfile::databaseForms()</code>. Formulários adicionais vivem no <code>form_catalog</code> do perfil ativo e recebem ID <code>form-&lt;hexadecimal&gt;</code>.</p>
+<p>Para um novo formulário padrão:</p>
+<ol>
+<li>Definir chave, rótulo, campos e dicas no perfil.</li>
+<li>Mapear a chave para uma permissão em <code>KFlowAccess</code> e no menu.</li>
+<li>Disponibilizar vínculo de leitura para BD, API e WebService.</li>
+<li>Disponibilizar <code>write_bindings</code> separados por <code>insert</code> e <code>update</code>.</li>
+<li>Validar campos obrigatórios, chave completa e confirmação de sucesso.</li>
+<li>Renderizar consulta e cadastro sem depender do modo Personalizar.</li>
+<li>Criar testes para cada transporte realmente suportado.</li>
+</ol>
+<p>Nunca reutilizar o binding de leitura como autorização implícita para escrita. Leitura, inclusão e atualização têm contratos diferentes.</p>
+<h2 id="como-acrescentar-um-banco-ou-dialeto">Como acrescentar um banco ou dialeto</h2>
+<p>O seletor visual não comprova suporte de runtime. Para adicionar ou homologar um banco:</p>
+<ol>
+<li>Instalar a extensão PHP/PDO na imagem.</li>
+<li>Mapear nome, porta padrão e DSN em <code>DatabaseSchemaInspector</code>.</li>
+<li>Implementar consultas de tabelas e colunas.</li>
+<li>Implementar aspas de identificadores e paginação.</li>
+<li>Revisar SQL de catálogos especializados e <code>ProcessGateway</code>.</li>
+<li>Testar TCP indisponível, credencial inválida, timeout, schema e caracteres especiais.</li>
+<li>Executar leitura e escrita em uma base de homologação descartável.</li>
+</ol>
+<p>SQL Server e PostgreSQL têm drivers presentes na imagem atual. MySQL/MariaDB, Oracle e Firebird aparecem no contrato, mas dependem de extensão instalada. MongoDB exige um conector próprio; não é PDO relacional.</p>
+<h2 id="migracoes-e-compatibilidade">Migrações e compatibilidade</h2>
+<ul>
+<li>Criar uma nova classe em <code>apps/core/migrations</code>; não editar uma migration já aplicada para corrigir produção.</li>
+<li>Preferir mudanças aditivas, defaults temporários e backfill explícito.</li>
+<li>Tornar irreversível uma migration que cria histórico cuja perda seria indevida.</li>
+<li>Executar <code>doctrine:migrations:migrate --dry-run</code> contra uma cópia ou conexão controlada.</li>
+<li>Manter código compatível durante a janela em que schema e aplicação possam estar em versões adjacentes.</li>
+<li>Índices devem refletir consultas medidas; revisar plano e cardinalidade antes de adicionar indiscriminadamente.</li>
+</ul>
+<h2 id="assets-e-frontend">Assets e frontend</h2>
+<p>Fontes ficam em <code>assets</code>; a publicação compila para <code>public/assets</code>. Alguns arquivos KFlow também possuem cópias diretas em <code>public</code> para carregamento previsível. Ao alterar CSS ou JavaScript:</p>
+<ol>
+<li>Identificar qual URL o template realmente serve.</li>
+<li>Manter fonte e arquivo público coerentes quando ambos existirem.</li>
+<li>Executar <code>importmap:install</code>, <code>sass:build</code> e <code>asset-map:compile</code> no estágio.</li>
+<li>Incrementar <code>KFlowRelease::BUILD_SEQUENCE</code> e o cache do service worker.</li>
+<li>Verificar desktop, tablet e celular sem usar zoom fixo como substituto de responsividade.</li>
+</ol>
+<p>O service worker não intercepta navegação. Ele guarda somente scripts, estilos, imagens e fontes da mesma origem. Uma mudança que crie shell offline altera uma decisão arquitetural e exige projeto próprio.</p>
+<h2 id="testes-por-risco">Testes por risco</h2>
+<table>
+<thead>
+<tr>
+<th>Mudança</th>
+<th>Cobertura mínima</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Texto/template</td>
+<td>Lint Twig, renderização e viewport relevante</td>
+</tr>
+<tr>
+<td>Serviço puro</td>
+<td>PHPUnit com casos válidos e limites</td>
+</tr>
+<tr>
+<td>Permissão</td>
+<td>Usuário admin, plataforma, ERP e acesso direto por URL</td>
+</tr>
+<tr>
+<td>Migration</td>
+<td>Dry-run, aplicação em cópia, status e rollback quando suportado</td>
+</tr>
+<tr>
+<td>Integração</td>
+<td>Fixture local, erro de transporte, contrato inválido e confirmação</td>
+</tr>
+<tr>
+<td>Escrita ERP</td>
+<td>Revisão, idempotência, chave completa, timeout incerto e homologação</td>
+</tr>
+<tr>
+<td>Processo de compras</td>
+<td>Todas as transições válidas e inválidas, concorrência e isolamento</td>
+</tr>
+<tr>
+<td>Performance</td>
+<td>Tempo do servidor, tempo externo, quantidade de queries e payload</td>
+</tr>
+</tbody>
+</table>
+<p>Os testes em <code>tests/Fixtures</code> simulam transportes. Eles não substituem homologação no ERP real.</p>
+<h2 id="checklist-de-entrega">Checklist de entrega</h2>
+<ol>
+<li><code>git diff --check</code> sem erros de whitespace.</li>
+<li>Container e templates KFlow lintados em <code>prod</code>.</li>
+<li>Testes focados e suíte de serviços executados.</li>
+<li>Migration em dry-run e backup verificável quando houver schema.</li>
+<li>Assets compilados, logos e PWA acessíveis.</li>
+<li>Smoke autenticado das telas afetadas.</li>
+<li>Sem segredos, dados reais ou URLs privadas em fonte e documentação.</li>
+<li>Manual, inventário e HTML recompilados.</li>
+<li>Build incrementada.</li>
+<li>Em produção, confirmar domínio KFlow e serviços compartilhados antes/depois.</li>
+</ol>
+<h2 id="revisao-de-codigo">Revisão de código</h2>
+<p>Priorizar, nesta ordem: vazamento entre empresas, perda de credenciais/vínculos, repetição de gravação externa, quebra de autorização, corrupção de estado, indisponibilidade, desempenho e apresentação. Toda observação deve apontar arquivo, linha, cenário e consequência. Mudança sem teste deve registrar o risco residual.</p>

@@ -1,0 +1,23 @@
+<section class="alert alert-danger border-start border-danger border-4 mt-3" role="alert">
+  <h3 class="h5 fw-bold">Conferência bloqueada · NF {{ note.number }}{% if orders %} · OC {{ orders }}{% endif %}</h3>
+  {% if warnings %}
+    <div class="row g-2 my-2">
+      {% for w in warnings %}
+        <div class="col-12 col-lg-6 col-xl-4">
+          <div class="bg-white text-dark border rounded p-3 h-100 text-break">
+            <small>{{ w.item }}</small>
+            <h4 class="h6 text-danger fw-bold mt-1">{{ w.field == 'ICMS' ? 'ICMS' : w.field|capitalize }}</h4>
+            <dl class="d-flex gap-3 flex-wrap">
+              <div><dt>Nota fiscal</dt><dd class="fw-bold mb-0">{{ w.nf }}</dd></div>
+              <div><dt>Ordem de compra</dt><dd class="fw-bold mb-0">{{ w.oc }}</dd></div>
+            </dl>
+            {{ w.tip }}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  <ul class="mb-2">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>
+  <strong>Como resolver</strong>
+  <p class="mb-0">Confira o item e a ordem com Compras e Fiscal. Corrija o vínculo ou o cadastro na origem e clique em <b>{{ action }}</b>. Não reimporte o XML.</p>
+</section>

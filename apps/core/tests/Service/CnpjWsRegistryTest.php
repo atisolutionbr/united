@@ -13,10 +13,10 @@ final class CnpjWsRegistryTest extends TestCase
     public function testItNormalizesTheCnpjWsPayloadIncludingStateRegistration(): void
     {
         $client = new MockHttpClient([new MockResponse(json_encode([
-            'razao_social' => 'ATI SOLUTION LTDA',
+            'razao_social' => 'KFlow360 LTDA',
             'estabelecimento' => [
-                'nome_fantasia' => 'Ati Solution',
-                'email' => 'contato@atisolution.com.br',
+                'nome_fantasia' => 'KFlow360',
+                'email' => 'contato@example.org',
                 'ddd1' => '27',
                 'telefone1' => '35350168',
                 'tipo_logradouro' => 'Rua',
@@ -39,7 +39,7 @@ final class CnpjWsRegistryTest extends TestCase
         $result = $registry->lookup('55.044.004/0001-63');
 
         self::assertTrue($result['ok']);
-        self::assertSame('ATI SOLUTION LTDA', $result['registry']['legalName']);
+        self::assertSame('KFlow360 LTDA', $result['registry']['legalName']);
         self::assertSame('ES', $result['registry']['state']);
         self::assertSame('27 35350168', $result['registry']['phone']);
         self::assertSame('123456789', $result['registry']['stateRegistrations'][0]['number']);

@@ -1,0 +1,171 @@
+<h1 id="qualidade-evidencias-e-limites">6. Qualidade, evidências e limites</h1>
+<h2 id="evidencias-de-01102026">Evidências de 01/10/2026</h2>
+<ul>
+<li>Build 90.10.26 publicada e identificada no login HTTPS.</li>
+<li>Todas as 36 rotas autenticadas do smoke responderam HTTP 200 na VPS; a
+documentação respondeu HTTP 403 para usuário comum no ensaio local.</li>
+<li>Login do United Ati e domínio principal responderam HTTP 200 após a publicação,
+sem reinicialização do Nginx, PMOrganizer ou PostgreSQL compartilhado.</li>
+<li>Logos, manifesto PWA, service worker e assets principais responderam HTTP 200.</li>
+<li>Vinte e seis telas KFlow renderizadas com HTTP 200 no teste CLI autenticado, entre 35 e 94 ms por página no runtime interno.</li>
+<li>O smoke incluiu dashboard, quatro cadastros, conexões, documentação, empresas, grupos, usuários, auditoria, requisições, aprovações, escrita de produtos e dez visões de compras.</li>
+<li>Vinte e uma migrations disponíveis e executadas; nenhuma pendente. Cinco migrations aditivas foram aplicadas na publicação de referência, após backup e dry-run.</li>
+<li>Configurações das duas conexões existentes comparadas com snapshots e preservadas.</li>
+<li>Aplicação compartilhada respondendo antes/depois, sem troca dos PIDs de seus serviços observados.</li>
+</ul>
+<p>Esses testes não executaram gravação real no ERP nem certificaram todo o conjunto legado. O script CLI usa sessão temporária e não testa digitação de senha no formulário HTTP.</p>
+<h2 id="testes-existentes-no-repositorio">Testes existentes no repositório</h2>
+<table>
+<thead>
+<tr>
+<th>Grupo</th>
+<th>Arquivos de referência</th>
+<th>O que revisar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Configurações</td>
+<td><code>ConnectionSettingsTest</code>, <code>CompanyProfilesDatabaseTest</code></td>
+<td>Preservação dos métodos e concorrência</td>
+</tr>
+<tr>
+<td>Formulários</td>
+<td><code>FormBindingRegistryTest</code>, <code>RemoteFormCatalogTest</code></td>
+<td>Principal, adicionais, legado e retorno remoto</td>
+</tr>
+<tr>
+<td>Banco e latência</td>
+<td><code>DatabaseLatencyTest</code>, <code>DatabaseFailureMessageTest</code>, <code>LocalDatabaseHostTest</code>, <code>NavigationLatencyTest</code></td>
+<td>Timeout, mensagens, host e bloqueio de navegação</td>
+</tr>
+<tr>
+<td>Usuários</td>
+<td><code>ErpUserPasswordTest</code></td>
+<td>Hash compatível, texto e senha manual</td>
+</tr>
+<tr>
+<td>Cadastro público</td>
+<td><code>CnpjWsRegistryTest</code></td>
+<td>Normalização e inscrição estadual</td>
+</tr>
+<tr>
+<td>Processos</td>
+<td><code>PurchasingCatalogTest</code>, <code>ProcessGatewayTest</code>, <code>ProcessGatewayDatabaseTest</code>, <code>ProcessGatewaySoapTest</code></td>
+<td>Validação, contratos e transporte</td>
+</tr>
+<tr>
+<td>Gravações e listas</td>
+<td><code>WriteGatewayTest</code>, <code>LookupRelationshipTest</code></td>
+<td>Chaves, seleção e relacionamentos</td>
+</tr>
+<tr>
+<td>Legado</td>
+<td>Testes Controller, Twig, Command e Utils</td>
+<td>Não presumir compatibilidade com a navegação atual</td>
+</tr>
+</tbody>
+</table>
+<p>O inventário lista os testes disponíveis, não seus resultados. Fixtures podem alterar dados. Ler <code>phpunit.dist.xml</code>, bootstrap e variáveis antes de executar qualquer teste integrado.</p>
+<h2 id="execucao-segura">Execução segura</h2>
+<p>Usar banco de teste separado e credenciais de homologação. Exemplos para um checkout configurado corretamente:</p>
+<pre><code class="language-sh">php bin/phpunit tests/Service/FormBindingRegistryTest.php
+php bin/phpunit tests/Service/PurchasingCatalogTest.php
+php bin/console lint:container --env=prod
+php bin/console lint:twig templates/kflow templates/security templates/components --env=prod
+</code></pre>
+<p>Conferir o entrypoint PHPUnit disponível no checkout; se necessário, utilizar <code>vendor/bin/phpunit -c phpunit.dist.xml</code>. Não executar a suíte completa contra a base de produção.</p>
+<h2 id="aceite-funcional-minimo-por-release">Aceite funcional mínimo por release</h2>
+<table>
+<thead>
+<tr>
+<th>Caso</th>
+<th>Resultado esperado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Login válido/inválido</td>
+<td>Redirecionamento relativo correto / mensagem segura de falha</td>
+</tr>
+<tr>
+<td>Empresa A e B</td>
+<td>Dados e ações limitados ao contexto autorizado</td>
+</tr>
+<tr>
+<td>Perfil comum e origem ERP</td>
+<td>Sem configurações administrativas; acesso direto por URL também negado</td>
+</tr>
+<tr>
+<td>Documentação</td>
+<td>Disponível somente a administrador; slug inválido retorna 404</td>
+</tr>
+<tr>
+<td>Dois ERPs</td>
+<td>Alternância sem excluir perfis ou credenciais</td>
+</tr>
+<tr>
+<td>Salvar conexão com senha vazia</td>
+<td>Credencial anterior preservada no perfil correto</td>
+</tr>
+<tr>
+<td>Falha do ERP</td>
+<td>Aviso explícito e vínculos mantidos</td>
+</tr>
+<tr>
+<td>Adicionar segundo formulário</td>
+<td>Primeiro continua disponível com seu mapeamento</td>
+</tr>
+<tr>
+<td>Cadastros na primeira abertura</td>
+<td>Conteúdo renderiza sem Personalizar/Cancelar</td>
+</tr>
+<tr>
+<td>API/WS selecionado</td>
+<td>Sem fallback silencioso para BD</td>
+</tr>
+<tr>
+<td>Listas pesquisáveis</td>
+<td>Seleção válida permanece ao salvar; respostas antigas não substituem recentes</td>
+</tr>
+<tr>
+<td>Gravação/aprovação</td>
+<td>Revisão, chave completa, escopo e confirmação de negócio</td>
+</tr>
+<tr>
+<td>Timeout após envio</td>
+<td>Estado incerto e ausência de repetição automática</td>
+</tr>
+<tr>
+<td>Mobile/desktop</td>
+<td>Sem sobreposição; tabelas e código com rolagem no próprio bloco</td>
+</tr>
+<tr>
+<td>Build/assets</td>
+<td>Versão coerente, logos e ícones carregados</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limites-conhecidos-e-prioridades">Limites conhecidos e prioridades</h2>
+<ol>
+<li><strong>Driver versus suporte real:</strong> MySQL/MariaDB, Oracle e Firebird dependem de extensões e homologação. MongoDB não possui caminho funcional equivalente no inspetor PDO.</li>
+<li><strong>SQL especializado:</strong> catálogos e análise usam expressões de dialetos específicos; validar cada banco/operação.</li>
+<li><strong>Permissão por ERP:</strong> a lista de ERPs é da empresa; não há ACL individual por conexão implementada no serviço central.</li>
+<li><strong>Administrador:</strong> controle depende de role e o fluxo genérico de salvar usuário pode reatribuir <code>ROLE_USER</code>. Proteger a conta administrativa antes de ampliar esse fluxo.</li>
+<li><strong>Holding:</strong> campo textual, sem entidade/hierarquia própria.</li>
+<li><strong>WebService:</strong> resposta de transporte não prova operação; o teste especializado aceita HTTP abaixo de 500.</li>
+<li><strong>CNPJ/CPF:</strong> consulta implementada apenas para CNPJ numérico; dados e inscrições dependem do provedor.</li>
+<li><strong>Personalização:</strong> armazenamento por navegador, Cancelar não é rollback completo, e há regras de recuperação de visibilidade.</li>
+<li><strong>PWA:</strong> sem processos offline; instalação e dimensões dos ícones não foram certificadas nesta edição.</li>
+<li><strong>Legado:</strong> dois templates de blog dependem do filtro ausente <code>markdown_to_html</code>. Não fazer promessa de validação integral do legado.</li>
+<li><strong>Infraestrutura:</strong> scripts/Compose locais copiados divergem dos runtimes existentes; não utilizar sem conciliação.</li>
+<li><strong>ERP externo:</strong> uma tela HTTP 200 comprova renderização, não conectividade nem autorização no ERP. Homologar leitura e escrita com uma origem controlada em cada ambiente.</li>
+<li><strong>Dependências:</strong> validação Composer registrou aviso de lock não atualizado em relação ao manifesto; revisar de forma controlada, sem atualização ampla automática em produção.</li>
+<li><strong>Observabilidade:</strong> health superficial e ausência de evidência de cobertura integral de alertas, retenção, recuperação e testes de carga.</li>
+</ol>
+<p>Esses itens são documentação do estado observado, não correções implementadas por este manual.</p>
+<h2 id="identidade-e-documentacao-entregue">Identidade e documentação entregue</h2>
+<p>Existe <code>tools/verify_kflow_branding.php</code> e workflow de proteção de marca para varrer conteúdo, respostas e base conforme opções. A existência do guard não comprova ausência completa de referências nem homologação de todas as integrações. Preservar nomes técnicos e licenças legítimas de dependências. Não inserir segredos reais nos exemplos.</p>
+<h2 id="checklist-de-revisao-tecnica">Checklist de revisão técnica</h2>
+<p>Antes de aprovar mudança, conferir autorização do servidor, CSRF, escopo de empresa/conexão, validação de identificadores, parâmetros SQL, retorno externo, concorrência, idempotência, dados sensíveis, cache e comportamento de erro. Em integrações configuráveis, revisar também o controle de destinos de rede e permissões de saída para reduzir acesso indevido a serviços internos.</p>
+<p>Não confundir evidência de teste unitário, teste de renderização, teste de transporte e homologação de negócio. Registrar separadamente os quatro resultados.</p>

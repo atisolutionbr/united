@@ -1,19 +1,57 @@
 const body = document.body;
+document.documentElement.dataset.kflowRuntime = '88';
+const memoryStorage = new Map();
+const storage = {
+    get(key) { try { return window.localStorage?.getItem(key) ?? memoryStorage.get(key) ?? null; } catch { return memoryStorage.get(key) ?? null; } },
+    set(key, value) { memoryStorage.set(key, value); try { window.localStorage?.setItem(key, value); } catch {} },
+    remove(key) { memoryStorage.delete(key); try { window.localStorage?.removeItem(key); } catch {} },
+};
+document.documentElement.dataset.kflowStorage = 'ready';
+
+if (storage.get('kflow-responsive-v87') !== 'ready') {
+    storage.remove('kflow-sidebar');
+    body.classList.remove('sidebar-is-collapsed');
+    storage.set('kflow-responsive-v87', 'ready');
+}
 
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
 const sidebarScrim = document.querySelector('[data-sidebar-scrim]');
-if (localStorage.getItem('kflow-sidebar') === 'collapsed' && innerWidth > 820) body.classList.add('sidebar-is-collapsed');
+if (storage.get('kflow-sidebar') === 'collapsed' && document.documentElement.clientWidth > 820) body.classList.add('sidebar-is-collapsed');
 sidebarToggle?.addEventListener('click', () => {
-    if (innerWidth <= 820) return body.classList.toggle('sidebar-is-open');
+    if (document.documentElement.clientWidth <= 820) return body.classList.toggle('sidebar-is-open');
     body.classList.toggle('sidebar-is-collapsed');
-    localStorage.setItem('kflow-sidebar', body.classList.contains('sidebar-is-collapsed') ? 'collapsed' : 'expanded');
+    storage.set('kflow-sidebar', body.classList.contains('sidebar-is-collapsed') ? 'collapsed' : 'expanded');
 });
 sidebarScrim?.addEventListener('click', () => body.classList.remove('sidebar-is-open'));
 document.querySelectorAll('[data-sidebar-group]').forEach((toggle) => toggle.addEventListener('click', () => {
     const group = toggle.closest('.kflow-nav__group');
+    document.querySelectorAll('.kflow-nav__group.is-open').forEach((item) => {
+        if (item === group) return;
+        item.classList.remove('is-open');
+        item.querySelector('[data-sidebar-group]')?.setAttribute('aria-expanded', 'false');
+    });
     const open = group?.classList.toggle('is-open') ?? false;
     toggle.setAttribute('aria-expanded', String(open));
 }));
+
+document.querySelectorAll('[data-new-product-toggle]').forEach((toggle) => {
+    const form = toggle.closest('form');
+    const sync = () => {
+        const creating = toggle.type === 'checkbox' ? toggle.checked : toggle.value === '1';
+        form?.querySelectorAll('[data-new-product-field]').forEach((field) => {
+            field.hidden = !creating;
+            const input = field.querySelector('input, textarea, select');
+            if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement) {
+                input.disabled = !creating;
+                input.required = creating && ['data[new_product_name]', 'data[new_product_unit]'].includes(input.name);
+            }
+        });
+        form?.querySelectorAll('[data-existing-product-field]').forEach((field) => field.toggleAttribute('hidden', creating));
+    };
+    toggle.addEventListener('change', sync);
+    sync();
+});
+document.documentElement.dataset.kflowSidebar = 'ready';
 
 document.querySelector('[data-password-toggle]')?.addEventListener('click', () => {
     const input = document.querySelector('[data-password-input]');
@@ -30,7 +68,7 @@ document.querySelector('[data-login-form]')?.addEventListener('submit', (event) 
     form.querySelector('[data-login-loading]')?.removeAttribute('hidden');
 });
 
-const layoutKey = (name) => `united-layout-v8-${name}`;
+const layoutKey = (name) => `kflow-layout-v8-${name}`;
 const legacyLayoutKeys = (name) => [
     `kflow-layout-${name}`,
     `kflow-layout-v2-${name}`,
@@ -47,14 +85,14 @@ const syncLayoutRecovery = (grid) => {
 };
 document.querySelectorAll('[data-layout-grid]').forEach((grid) => {
     const name = grid.dataset.layoutGrid;
-    legacyLayoutKeys(name).forEach((key) => localStorage.removeItem(key));
+    legacyLayoutKeys(name).forEach((key) => storage.remove(key));
     try {
-        const saved = JSON.parse(localStorage.getItem(layoutKey(name)) || '{}');
+        const saved = JSON.parse(storage.get(layoutKey(name)) || '{}');
         if (Array.isArray(saved.order) || Array.isArray(saved.hidden)) grid.classList.add('has-saved-layout');
         saved.order?.forEach((id) => { const card = cards(grid).find((item) => item.dataset.layoutCard === id); if (card) grid.append(card); });
         const hidden = Array.isArray(saved.hidden) ? saved.hidden : [];
         if (hidden.length >= cards(grid).length) {
-            localStorage.removeItem(layoutKey(name));
+            storage.remove(layoutKey(name));
         } else {
             cards(grid).forEach((card) => card.classList.toggle('is-layout-hidden', hidden.includes(card.dataset.layoutCard)));
         }
@@ -85,7 +123,7 @@ document.querySelectorAll('[data-layout-customize]').forEach((button) => button.
             }
             cards(grid).forEach((card) => card.draggable = editing);
         });
-    if (!editing) grids.forEach((grid) => { localStorage.setItem(layoutKey(grid.dataset.layoutGrid), JSON.stringify({order: cards(grid).map((card) => card.dataset.layoutCard), hidden: cards(grid).filter((card) => card.classList.contains('is-layout-hidden')).map((card) => card.dataset.layoutCard)})); syncLayoutRecovery(grid); });
+    if (!editing) grids.forEach((grid) => { storage.set(layoutKey(grid.dataset.layoutGrid), JSON.stringify({order: cards(grid).map((card) => card.dataset.layoutCard), hidden: cards(grid).filter((card) => card.classList.contains('is-layout-hidden')).map((card) => card.dataset.layoutCard)})); syncLayoutRecovery(grid); });
     button.innerHTML = editing ? '<i class="bi bi-floppy"></i>Salvar layout' : '<i class="bi bi-sliders"></i>Personalizar';
     document.querySelector(`[data-layout-cancel="${scope}"]`)?.toggleAttribute('hidden', !editing);
 }));
@@ -97,7 +135,7 @@ document.addEventListener('click', async (event) => {
             if (!grid.dataset.layoutGrid?.startsWith(scope || '')) return;
             grid.classList.remove('is-layout-editing');
             grid.classList.remove('has-saved-layout');
-            localStorage.removeItem(layoutKey(grid.dataset.layoutGrid));
+            storage.remove(layoutKey(grid.dataset.layoutGrid));
             cards(grid).forEach((card) => { card.draggable = false; card.classList.remove('is-layout-hidden'); });
             syncLayoutRecovery(grid);
         });
@@ -118,7 +156,7 @@ document.addEventListener('click', async (event) => {
     if (reset instanceof HTMLButtonElement) {
         const grid = document.querySelector(`[data-layout-grid="${reset.dataset.layoutReset}"]`);
         if (grid instanceof HTMLElement) {
-            localStorage.removeItem(layoutKey(grid.dataset.layoutGrid));
+            storage.remove(layoutKey(grid.dataset.layoutGrid));
             cards(grid).forEach((card) => card.classList.remove('is-layout-hidden'));
             syncLayoutRecovery(grid);
         }
@@ -134,7 +172,6 @@ document.addEventListener('click', async (event) => {
     if (!next || !current) return location.assign(link.href);
     current.replaceWith(next); history.pushState({}, '', link.href);
 });
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/kflow-sw.js?v=67', {updateViaCache: 'none'}));
 
 document.querySelector('[data-diagnostic-copy]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
@@ -390,21 +427,92 @@ const pendingDashboard = document.querySelector('[data-dashboard-pending]');
 const refreshDashboard = document.querySelector('[data-dashboard-refresh]');
 if (pendingDashboard && refreshDashboard) refreshDashboard.addEventListener('click', async () => {
     refreshDashboard.disabled = true;
-    pendingDashboard.textContent = 'Consultando indicadores…';
-    const refreshUrl = new URL(location.href); refreshUrl.searchParams.set('refresh', '1');
+    pendingDashboard.textContent = 'Atualizando Produtos, Clientes e Fornecedores em paralelo…';
     try {
-        const response = await fetch(refreshUrl, {signal: AbortSignal.timeout(15000)});
+        const urls = [refreshDashboard.dataset.productsUrl, refreshDashboard.dataset.customersUrl, refreshDashboard.dataset.suppliersUrl].filter(Boolean);
+        const settled = await Promise.allSettled(urls.map((url) => fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: AbortSignal.timeout(15000)})));
+        if (!settled.some((item) => item.status === 'fulfilled' && item.value.ok)) throw new Error();
+        const response = await fetch(location.pathname, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: AbortSignal.timeout(5000)});
         if (!response.ok) throw new Error();
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        if (page.querySelector('[data-metrics-error]')) throw new Error();
+        const metricsFailed = Boolean(page.querySelector('[data-metrics-error]'));
         document.querySelectorAll('[data-layout-grid="dashboard-main"] [data-layout-card]').forEach(card => {
             const value = page.querySelector(`[data-layout-card="${card.dataset.layoutCard}"] .kflow-stat__link strong`);
-            if (value) card.querySelector('.kflow-stat__link strong').textContent = value.textContent;
+            const target=card.querySelector('.kflow-stat__link strong');
+            if (value && !target.hasAttribute('data-quality-url') && !target.hasAttribute('data-catalog-total-url')) target.textContent = value.textContent;
         });
-        pendingDashboard.textContent = 'Indicadores atualizados.';
+        window.dispatchEvent(new Event('kflow:dashboard-refreshed'));
+        pendingDashboard.textContent = !metricsFailed && settled.every((item) => item.status === 'fulfilled' && item.value.ok) ? 'Indicadores atualizados.' : 'Indicadores atualizados parcialmente; os últimos valores válidos foram preservados.';
     } catch { pendingDashboard.textContent = 'ERP indisponível. Os valores anteriores foram mantidos; você pode continuar navegando.'; }
     finally { refreshDashboard.disabled = false; }
 });
+
+const erpSync = document.querySelector('[data-erp-sync]');
+const erpRefreshButton = document.querySelector('[data-erp-refresh-button]');
+if (erpSync instanceof HTMLElement) {
+    const connectorName = erpSync.dataset.connector || 'Origem';
+    const refreshErpData = async (automatic = false) => {
+        const url = erpSync.dataset.refreshUrl;
+        if (!url || erpSync.dataset.loading === '1') return;
+        // A failed or interrupted refresh must never suppress a new first load.
+        // The in-flight guard above already prevents repeated clicks on this page.
+        erpSync.dataset.loading = '1';
+        erpSync.hidden = false;
+        erpSync.classList.remove('alert-warning');
+        erpSync.classList.add('alert-info');
+        const message = erpSync.querySelector('[data-erp-sync-message]');
+        if (message) message.textContent = `Atualizando dados via ${connectorName} em segundo plano. Você pode continuar navegando.`;
+        if (erpRefreshButton instanceof HTMLButtonElement) erpRefreshButton.disabled = true;
+        const controller = new AbortController();
+        const timeoutMs = Math.min(60000, Math.max(15000, Number(erpSync.dataset.syncTimeout) || 15000));
+        const deadline = Date.now() + timeoutMs;
+        let timer;
+        let checkDeadline;
+        try {
+            const timedOut = new Promise((_, reject) => {
+                checkDeadline = () => {
+                    if (Date.now() < deadline) return;
+                    controller.abort();
+                    const error = new Error('A consulta excedeu o tempo limite.');
+                    error.name = 'TimeoutError';
+                    reject(error);
+                };
+                timer = window.setTimeout(checkDeadline, timeoutMs);
+                document.addEventListener('visibilitychange', checkDeadline);
+                window.addEventListener('pageshow', checkDeadline);
+            });
+            const load = async () => {
+                const response = await fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: controller.signal});
+                if (!response.ok) throw new Error(`A consulta respondeu HTTP ${response.status}.`);
+                return response.text();
+            };
+            const page = new DOMParser().parseFromString(await Promise.race([load(), timedOut]), 'text/html');
+            const nextSync = page.querySelector('[data-erp-sync]');
+            if (!(nextSync instanceof HTMLElement) || nextSync.dataset.result !== 'success') throw new Error(nextSync?.dataset.error || 'A consulta não retornou um resultado válido.');
+            if (message) message.textContent = 'Dados atualizados. Aplicando o resultado...';
+            const clean = new URL(location.href);
+            clean.searchParams.delete('refresh');
+            location.replace(clean);
+        } catch (error) {
+            erpSync.classList.remove('alert-info');
+            erpSync.classList.add('alert-warning');
+            if (message) message.textContent = `${error?.name === 'TimeoutError' ? 'A consulta excedeu o tempo limite.' : (error?.message || connectorName + ' não respondeu à consulta.')} O último resultado válido foi preservado.`;
+            erpSync.dataset.loading = '0';
+            erpSync.dataset.autoRefresh = '0';
+            window.dispatchEvent(new Event('kflow:erp-refresh-failed'));
+            if (erpRefreshButton instanceof HTMLButtonElement) erpRefreshButton.disabled = false;
+        } finally {
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', checkDeadline);
+            window.removeEventListener('pageshow', checkDeadline);
+            erpSync.dataset.loading = '0';
+            erpSync.dataset.autoRefresh = '0';
+            if (erpRefreshButton instanceof HTMLButtonElement) erpRefreshButton.disabled = false;
+        }
+    };
+    erpRefreshButton?.addEventListener('click', () => refreshErpData(false));
+    if (erpSync.dataset.autoRefresh === '1') window.setTimeout(() => refreshErpData(true), 0);
+}
 
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-remove-form-field]');
@@ -438,4 +546,51 @@ document.addEventListener('change', async (event) => {
         if (!response.ok || !result.ok) throw new Error(result.message || 'Não foi possível alterar o campo.');
         location.reload();
     } catch (error) { alert(error.message || 'Não foi possível alterar o campo.'); input.checked = !input.checked; input.disabled = false; }
+});
+
+// Fit the actions to the actual workspace, including sidebar and layout editing changes.
+document.querySelectorAll('[data-catalog-tools]').forEach((bar) => {
+    const toggle = bar.querySelector('[data-catalog-toggle]');
+    const actions = bar.querySelector('.kflow-catalog-options');
+    const close = (restoreFocus = false) => {
+        if (toggle.hidden) return;
+        actions.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) toggle.focus();
+    };
+    const fit = () => {
+        const wasOpen = toggle.getAttribute('aria-expanded') === 'true';
+        const compact = bar.dataset.admin !== '1';
+        bar.classList.remove('is-compact');
+        toggle.hidden = true;
+        actions.hidden = false;
+        if (compact || bar.scrollWidth > bar.clientWidth + 1) {
+            bar.classList.add('is-compact');
+            toggle.hidden = false;
+            if (!wasOpen) close();
+        } else {
+            toggle.setAttribute('aria-expanded', 'false');
+        }
+        bar.classList.add('is-ready');
+    };
+    toggle.addEventListener('click', () => {
+        if (!actions.hidden) return close();
+        actions.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+    });
+    bar.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !actions.hidden) close(true);
+    });
+    document.addEventListener('click', e => {
+        if (!bar.contains(e.target) || actions.contains(e.target)) close();
+    });
+    bar.addEventListener('focusout', e => {
+        if (e.relatedTarget && !bar.contains(e.relatedTarget)) close();
+    });
+    fit();
+    if (bar.dataset.admin === '1') {
+        new ResizeObserver(fit).observe(bar.parentElement.querySelector('.kflow-catalog-heading'));
+        new MutationObserver(fit).observe(actions, {subtree: true, childList: true});
+        document.fonts?.ready.then(fit);
+    }
 });

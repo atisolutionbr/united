@@ -1,0 +1,381 @@
+<h1 id="arquitetura-e-pontos-importantes-do-codigo">1. Arquitetura e pontos importantes do código</h1>
+<h2 id="estrutura-da-solucao">1.1 Estrutura da solução</h2>
+<pre><code class="language-text">Navegador / aplicativo instalado por PWA
+  -&gt; HTTPS / Nginx do host
+     -&gt; Nginx exclusivo United Ati
+        -&gt; PHP-FPM / Symfony
+           -&gt; PostgreSQL da aplicação: contas, empresas, vínculos, auditoria
+           -&gt; PDO: banco externo do ERP
+           -&gt; HTTP JSON: API do ERP e consulta cadastral
+           -&gt; SOAP: WebServices configurados
+           -&gt; Metabase: relatórios, quando utilizado
+</code></pre>
+<p>O backend segue aplicação monolítica modular. Symfony resolve rotas, autenticação, serviços e respostas. Twig produz HTML no servidor; JavaScript complementa a navegação com personalização, pesquisas, comparação cadastral e testes de conexão. Não é uma SPA independente com backend exclusivamente JSON.</p>
+<p>Docker executa serviços da aplicação. <strong>Docker não é o driver do ERP.</strong> O processo PHP abre a conexão usando o driver instalado e o endpoint configurado. <code>host.docker.internal</code> é um endereço de rede especial, não um protocolo de banco nem um endereço universal de cliente.</p>
+<h2 id="tecnologias">1.2 Tecnologias</h2>
+<table>
+<thead>
+<tr>
+<th>Camada</th>
+<th>Componentes identificados</th>
+<th>Observação</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linguagem</td>
+<td>PHP &gt;= 8.3</td>
+<td>Dockerfile baseado em PHP 8.3 FPM Alpine</td>
+</tr>
+<tr>
+<td>Framework</td>
+<td>Symfony 7.4, Security, HttpClient, Cache, Validator, Console</td>
+<td>Restrições declaradas em <code>composer.json</code></td>
+</tr>
+<tr>
+<td>Persistência</td>
+<td>Doctrine ORM 3, DBAL, Doctrine Migrations</td>
+<td>ORM para entidades; DBAL para vários processos operacionais</td>
+</tr>
+<tr>
+<td>Interface</td>
+<td>Twig 3, Bootstrap 5, Bootstrap Icons, SCSS, JavaScript</td>
+<td>Arquivos públicos e AssetMapper coexistem</td>
+</tr>
+<tr>
+<td>Assets</td>
+<td>Symfony AssetMapper, Importmap, SassBundle</td>
+<td>Exige compilação consistente com o código publicado</td>
+</tr>
+<tr>
+<td>Banco interno</td>
+<td>PostgreSQL/PostGIS 16</td>
+<td>Independente dos bancos ERP</td>
+</tr>
+<tr>
+<td>Integração</td>
+<td>PDO DBLIB/PGSQL, SOAP, Symfony HttpClient</td>
+<td>Outras extensões não são garantidas pelo seletor de drivers</td>
+</tr>
+<tr>
+<td>Qualidade</td>
+<td>PHPUnit 11, PHPStan, PHP CS Fixer</td>
+<td>Ferramentas presentes nas dependências de desenvolvimento</td>
+</tr>
+<tr>
+<td>Recursos adicionais</td>
+<td>API Platform, relatórios, pipelines e serviços opcionais</td>
+<td>Não presumir que estejam expostos no menu KFlow ou homologados</td>
+</tr>
+</tbody>
+</table>
+<p>As versões exatas instaladas são as do <code>composer.lock</code> e da imagem em execução. As restrições acima não constituem um inventário de patches nem uma certificação de segurança.</p>
+<h2 id="organizacao-do-repositorio">1.3 Organização do repositório</h2>
+<table>
+<thead>
+<tr>
+<th>Caminho relativo</th>
+<th>Responsabilidade</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apps/core/src/Controller</code></td>
+<td>Rotas, autorização, validação de requisições e respostas</td>
+</tr>
+<tr>
+<td><code>apps/core/src/Service</code></td>
+<td>Integrações, catálogos, permissões, leitura e gravação</td>
+</tr>
+<tr>
+<td><code>apps/core/src/Entity</code></td>
+<td>Mapeamento das entidades Doctrine</td>
+</tr>
+<tr>
+<td><code>apps/core/src/Security</code></td>
+<td>Fluxos de autenticação, incluindo redirecionamento após login</td>
+</tr>
+<tr>
+<td><code>apps/core/templates/kflow</code></td>
+<td>Telas de negócio, conexão, processos e gravações</td>
+</tr>
+<tr>
+<td><code>apps/core/templates/security</code></td>
+<td>Login</td>
+</tr>
+<tr>
+<td><code>apps/core/templates/components</code></td>
+<td>Menu e elementos compartilhados</td>
+</tr>
+<tr>
+<td><code>apps/core/assets</code></td>
+<td>Fontes de assets, SCSS, imagens e módulos</td>
+</tr>
+<tr>
+<td><code>apps/core/public</code></td>
+<td>Entrada HTTP, assets públicos, scripts e PWA</td>
+</tr>
+<tr>
+<td><code>apps/core/config</code></td>
+<td>Serviços, segurança, framework, Twig, rotas e persistência</td>
+</tr>
+<tr>
+<td><code>apps/core/migrations</code></td>
+<td>Evolução versionada da base interna</td>
+</tr>
+<tr>
+<td><code>apps/core/tests</code></td>
+<td>Testes automatizados e fixtures</td>
+</tr>
+<tr>
+<td><code>infra</code></td>
+<td>PHP, Nginx e inicialização de serviços</td>
+</tr>
+<tr>
+<td><code>scripts</code>, <code>tools</code></td>
+<td>Operação, validação e utilitários; alguns são específicos de uma implantação</td>
+</tr>
+<tr>
+<td><code>docs/manual</code></td>
+<td>Esta documentação</td>
+</tr>
+</tbody>
+</table>
+<h2 id="controladores-essenciais">1.4 Controladores essenciais</h2>
+<table>
+<thead>
+<tr>
+<th>Classe</th>
+<th>Responsabilidade e pontos de atenção</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KFlowController</code></td>
+<td>Dashboard, cadastros, empresas, usuários, ERPs e etapas de vínculo. É o principal ponto de entrada e concentra muitas responsabilidades.</td>
+</tr>
+<tr>
+<td><code>PurchasingController</code></td>
+<td>Requisições, solicitações, documentos, etapas e aprovações. Sempre relaciona registros à conexão ativa.</td>
+</tr>
+<tr>
+<td><code>ErpWriteController</code></td>
+<td>Configuração de insert/update/delete, seleção de campos, revisão e envio explícito ao ERP.</td>
+</tr>
+<tr>
+<td><code>IntegrationFormController</code></td>
+<td>Visualização de formulários adicionais identificados por <code>form-...</code>.</td>
+</tr>
+<tr>
+<td><code>LookupController</code></td>
+<td>Pesquisa de opções e configuração das origens das listas de processos.</td>
+</tr>
+<tr>
+<td><code>ProductQualityController</code></td>
+<td>Análise de qualidade e aplicação explícita de padronização de descrição.</td>
+</tr>
+<tr>
+<td><code>ProcurementController</code></td>
+<td>Dashboard, RFQ, portal, mapa, ordens, recebimento, faturas e pagamentos; delega transições ao domínio.</td>
+</tr>
+<tr>
+<td><code>SupplierQuoteController</code></td>
+<td>Portal público por token para proposta lacrada e anexo privado.</td>
+</tr>
+<tr>
+<td><code>CompanyGroupController</code></td>
+<td>Cadastro de grupos e associação exclusiva das empresas.</td>
+</tr>
+<tr>
+<td><code>OperationalAuditController</code></td>
+<td>Consulta administrativa paginada e filtrada da auditoria.</td>
+</tr>
+<tr>
+<td><code>DocumentationController</code></td>
+<td>Catálogo pesquisável de capítulos HTML compilados no build.</td>
+</tr>
+<tr>
+<td><code>SecurityController</code> / <code>KFlowLoginSuccessHandler</code></td>
+<td>Login e redirecionamento relativo para <code>/kflow</code>. Não usar <code>//kflow</code>, que seria interpretado como outro host.</td>
+</tr>
+<tr>
+<td><code>HealthController</code></td>
+<td><code>/health</code>, identificação do serviço e horário. Não verifica o ERP nem prova integridade de todos os bancos.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="servicos-essenciais">1.5 Serviços essenciais</h2>
+<table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>Contrato principal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KFlowAccess</code></td>
+<td><code>can</code>, <code>activeCompany</code>, <code>availableErps</code>, <code>activeErp</code>: contexto e autorização</td>
+</tr>
+<tr>
+<td><code>ErpConnectionProfile</code></td>
+<td>Métodos, drivers, campos padrão e normalização dos dados de conexão</td>
+</tr>
+<tr>
+<td><code>ConnectionSecretCipher</code></td>
+<td>Criptografia e leitura de credenciais ERP</td>
+</tr>
+<tr>
+<td><code>DatabaseSchemaInspector</code></td>
+<td><code>test</code>, <code>open</code>, <code>tables</code>, <code>columns</code>, <code>rows</code>: acesso PDO e descoberta de metadados</td>
+</tr>
+<tr>
+<td><code>FormBindingRegistry</code></td>
+<td>Catálogo de formulários, escolha do vínculo efetivo e remoção de vínculo</td>
+</tr>
+<tr>
+<td><code>IntegrationFields</code></td>
+<td>Campos adicionais, visibilidade e campos efetivos por conexão</td>
+</tr>
+<tr>
+<td><code>SeniorProductCatalog</code></td>
+<td>Leitura paginada e aliases de produtos; possui SQL específico que exige atenção a outros bancos</td>
+</tr>
+<tr>
+<td><code>SeniorCustomerCatalog</code> / <code>SeniorPartyCatalog</code></td>
+<td>Clientes, fornecedores e transportadoras</td>
+</tr>
+<tr>
+<td><code>RemoteFormCatalog</code></td>
+<td>Leitura API/WS; não retorna silenciosamente ao BD quando o método remoto falha</td>
+</tr>
+<tr>
+<td><code>ProcessGateway</code></td>
+<td>Validação de contrato, consulta, criação, decisão e gravação por BD/API/SOAP</td>
+</tr>
+<tr>
+<td><code>LookupCatalog</code></td>
+<td>Pesquisa de código, descrição, código de barras e contexto de empresa</td>
+</tr>
+<tr>
+<td><code>PurchasingCatalog</code></td>
+<td>Categorias, etapas, campos e validação de documentos de compras</td>
+</tr>
+<tr>
+<td><code>ProductQualityReview</code></td>
+<td>Amostra de qualidade, duplicidades indicativas e normalização controlada</td>
+</tr>
+<tr>
+<td><code>ProductNamePolicy</code></td>
+<td>Caracteres permitidos e política de capitalização de descrições</td>
+</tr>
+<tr>
+<td><code>ProcurementFlow</code></td>
+<td>Máquina de estados pura, validação monetária, cotação lacrada, recebimento e match</td>
+</tr>
+<tr>
+<td><code>ProcurementStore</code></td>
+<td>Persistência transacional, optimistic locking, convites e avaliações</td>
+</tr>
+<tr>
+<td><code>RegistrationFlow</code></td>
+<td>Oito etapas de validação antes da integração de cadastros</td>
+</tr>
+<tr>
+<td><code>ErpSnapshotStore</code></td>
+<td>Último resultado válido, latência, erro e cooldown por dataset/página</td>
+</tr>
+<tr>
+<td><code>OperationalAudit</code></td>
+<td>Auditoria com escopo, contexto HTTP e redação de dados sensíveis</td>
+</tr>
+<tr>
+<td><code>CnpjWsRegistry</code></td>
+<td>Consulta pública CNPJ, normalização e inscrições estaduais</td>
+</tr>
+<tr>
+<td><code>SeniorWebServiceCatalog</code> / <code>SeniorWebServiceManager</code></td>
+<td>Catálogo específico Senior, teste WSDL e operação fiscal especializada</td>
+</tr>
+<tr>
+<td><code>KFlowRelease</code></td>
+<td>Build sequencial e período mês/ano para exibição e versionamento de assets</td>
+</tr>
+</tbody>
+</table>
+<h2 id="caminho-de-leitura-de-um-cadastro">1.6 Caminho de leitura de um cadastro</h2>
+<ol>
+<li>A rota exige sessão e permissão do menu.</li>
+<li><code>KFlowAccess</code> resolve empresa e ERP selecionados.</li>
+<li>O controlador localiza a <code>ErpConnection</code> ativa no escopo dessa empresa.</li>
+<li>Obtém as configurações do método ativo, sem sobrescrever os outros perfis.</li>
+<li>Resolve o formulário principal e seu de/para.</li>
+<li><code>cachedResult</code> consulta cache por tipo, empresa, ERP, perfil, revisão e página.</li>
+<li>O catálogo BD ou remoto retorna registros, total, paginação e eventual erro.</li>
+<li>Twig renderiza lista/detalhes, estado vazio ou aviso de configuração.</li>
+<li>JavaScript aplica personalização e interações sem ser responsável por criar os dados originais.</li>
+</ol>
+<p>Erro de origem, ausência de configuração e lista realmente vazia são estados distintos. Não converter indisponibilidade em “zero registros” confirmado.</p>
+<h2 id="frontend-e-personalizacao">1.7 Frontend e personalização</h2>
+<p><code>public/kflow.js</code> controla menu recolhido, grids personalizáveis, teste BD, criação de formulários, comparação CNPJ e atualização de indicadores. <code>public/kflow-lookups.js</code> administra painéis de pesquisa com debounce/cancelamento e descarta respostas antigas. <code>public/kflow-recovery.js</code> contém recuperação de conteúdo por nova requisição; investigar a causa original antes de depender desse mecanismo.</p>
+<p>O layout usa <code>data-layout-grid</code>, <code>data-layout-card</code> e a chave <code>kflow-layout-v8-{nome}</code> no <code>localStorage</code>. Versões antigas de preferências são descartadas. As chaves não incluem explicitamente usuário e empresa; não documentar isso como preferência centralizada ou sincronizada entre dispositivos.</p>
+<p>O código atual de <strong>Cancelar</strong> limpa a preferência salva do escopo e mostra os cartões; não restaura rigorosamente uma fotografia do estado anterior. O workspace de produtos força visibilidade de cartões. Esses comportamentos devem ser considerados ao alterar a personalização.</p>
+<p>Fontes em <code>assets</code> e cópias em <code>public</code> devem permanecer coerentes. Alterar somente um dos lados pode publicar JavaScript/CSS diferente do inspecionado. O HTML adiciona a build às URLs públicas de CSS e scripts.</p>
+<h2 id="cache-e-desempenho">1.8 Cache e desempenho</h2>
+<table>
+<thead>
+<tr>
+<th>Mecanismo</th>
+<th>Comportamento encontrado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Resultados dos cadastros</td>
+<td>Cache em memória e snapshot PostgreSQL; atualização indicada após 300 s</td>
+</tr>
+<tr>
+<td>Metadados BD</td>
+<td>Sucesso por 300 s; falhas por até 60 s para evitar tempestade de conexão</td>
+</tr>
+<tr>
+<td>Consulta CNPJ</td>
+<td>Respostas válidas por 86.400 s</td>
+</tr>
+<tr>
+<td>Falha ERP</td>
+<td>Cooldown de 60 s por perfil de conexão; tentativa TCP limitada a 2 s</td>
+</tr>
+<tr>
+<td>Dashboard</td>
+<td>Pode mostrar cache/estado pendente e atualizar indicadores sob demanda</td>
+</tr>
+<tr>
+<td>Sessão</td>
+<td><code>releaseSession</code> salva a sessão antes de chamadas externas em caminhos que o invocam</td>
+</tr>
+<tr>
+<td>PDO</td>
+<td>Reutilização durante a requisição e limites de conexão/consulta conforme driver</td>
+</tr>
+<tr>
+<td>Assets</td>
+<td>Cache HTTP e service worker; build e nomes compilados precisam acompanhar a publicação</td>
+</tr>
+</tbody>
+</table>
+<p>Não atribuir automaticamente toda lentidão ao banco. Medir DNS/TCP, PHP-FPM, sessão, SQL, chamadas externas, arquivos em volume Windows, compilação, assets e renderização separadamente.</p>
+<h2 id="como-acrescentar-uma-funcionalidade">1.9 Como acrescentar uma funcionalidade</h2>
+<ol>
+<li>Definir escopo de empresa, permissão e efeito de leitura/gravação.</li>
+<li>Preferir serviços existentes para contexto, validação e acesso externo.</li>
+<li>Se persistir dados, criar nova migration; não editar migration já aplicada como mecanismo de atualização.</li>
+<li>Acrescentar rota com métodos HTTP explícitos, CSRF em ações de sessão e verificação do objeto no escopo.</li>
+<li>Renderizar estados de carregamento, sem configuração, vazio, erro e sucesso de forma distinta.</li>
+<li>Cobrir isolamento, falhas externas, concorrência e compatibilidade com perfis legados.</li>
+<li>Atualizar os assets realmente servidos, a build e este manual.</li>
+<li>Publicar somente após testar o conjunto código + schema + vendor + assets + cache.</li>
+</ol>
+<h2 id="modulos-adicionais-presentes">1.10 Módulos adicionais presentes</h2>
+<p>O repositório também contém controladores de conteúdo/blog, dados territoriais, APIs públicas V1, contexto/ferramentas MCP, exportação, ingestão, warehouse, analytics, governança, operações e integrações técnicas opcionais. O inventário identifica seus arquivos e rotas declaradas.</p>
+<p>Presença no fonte não significa item habilitado no menu United Ati, integração licenciada/configurada, nem cobertura de aceite nesta edição. O escopo funcional validado da implantação permanece o das 12 telas descritas no capítulo de testes.</p>

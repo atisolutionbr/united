@@ -1,5 +1,11 @@
 const body = document.body;
 
+if (localStorage.getItem('kflow-responsive-v87') !== 'ready') {
+    localStorage.removeItem('kflow-sidebar');
+    body.classList.remove('sidebar-is-collapsed');
+    localStorage.setItem('kflow-responsive-v87', 'ready');
+}
+
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
 const sidebarScrim = document.querySelector('[data-sidebar-scrim]');
 if (localStorage.getItem('kflow-sidebar') === 'collapsed' && innerWidth > 820) body.classList.add('sidebar-is-collapsed');
@@ -11,9 +17,31 @@ sidebarToggle?.addEventListener('click', () => {
 sidebarScrim?.addEventListener('click', () => body.classList.remove('sidebar-is-open'));
 document.querySelectorAll('[data-sidebar-group]').forEach((toggle) => toggle.addEventListener('click', () => {
     const group = toggle.closest('.kflow-nav__group');
+    document.querySelectorAll('.kflow-nav__group.is-open').forEach((item) => {
+        if (item === group) return;
+        item.classList.remove('is-open');
+        item.querySelector('[data-sidebar-group]')?.setAttribute('aria-expanded', 'false');
+    });
     const open = group?.classList.toggle('is-open') ?? false;
     toggle.setAttribute('aria-expanded', String(open));
 }));
+
+document.querySelectorAll('[data-new-product-toggle]').forEach((toggle) => {
+    const form = toggle.closest('form');
+    const sync = () => {
+        const creating = toggle.value === '1';
+        form?.querySelectorAll('[data-new-product-field]').forEach((field) => {
+            field.hidden = !creating;
+            const input = field.querySelector('input, textarea, select');
+            if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement) {
+                input.required = creating && ['data[new_product_name]', 'data[new_product_unit]', 'data[new_product_specification]'].includes(input.name);
+            }
+        });
+        form?.querySelectorAll('[data-existing-product-field]').forEach((field) => field.toggleAttribute('hidden', creating));
+    };
+    toggle.addEventListener('change', sync);
+    sync();
+});
 
 document.querySelector('[data-password-toggle]')?.addEventListener('click', () => {
     const input = document.querySelector('[data-password-input]');
@@ -30,7 +58,7 @@ document.querySelector('[data-login-form]')?.addEventListener('submit', (event) 
     form.querySelector('[data-login-loading]')?.removeAttribute('hidden');
 });
 
-const layoutKey = (name) => `united-layout-v8-${name}`;
+const layoutKey = (name) => `kflow-layout-v8-${name}`;
 const legacyLayoutKeys = (name) => [
     `kflow-layout-${name}`,
     `kflow-layout-v2-${name}`,
@@ -134,14 +162,14 @@ document.addEventListener('click', async (event) => {
     if (!next || !current) return location.assign(link.href);
     current.replaceWith(next); history.pushState({}, '', link.href);
 });
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/kflow-sw.js?v=67', {updateViaCache: 'none'}));
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/kflow-sw.js?v=91', {updateViaCache: 'none'}));
 
 document.querySelector('[data-diagnostic-copy]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const source = document.querySelector('[data-diagnostic-base]');
     if (!(button instanceof HTMLButtonElement) || !(source instanceof HTMLElement)) return;
     const details = [
-        source.textContent?.trim() || 'Diagnóstico — United Ati',
+        source.textContent?.trim() || 'Diagnóstico — KFlow360',
         `Online: ${navigator.onLine ? 'sim' : 'não'}`,
         `Idioma: ${navigator.language}`,
         `Tela: ${window.screen.width}x${window.screen.height}`,
@@ -390,21 +418,64 @@ const pendingDashboard = document.querySelector('[data-dashboard-pending]');
 const refreshDashboard = document.querySelector('[data-dashboard-refresh]');
 if (pendingDashboard && refreshDashboard) refreshDashboard.addEventListener('click', async () => {
     refreshDashboard.disabled = true;
-    pendingDashboard.textContent = 'Consultando indicadores…';
-    const refreshUrl = new URL(location.href); refreshUrl.searchParams.set('refresh', '1');
+    pendingDashboard.textContent = 'Atualizando Produtos, Clientes e Fornecedores em paralelo…';
     try {
-        const response = await fetch(refreshUrl, {signal: AbortSignal.timeout(15000)});
+        const urls = [refreshDashboard.dataset.productsUrl, refreshDashboard.dataset.customersUrl, refreshDashboard.dataset.suppliersUrl].filter(Boolean);
+        const settled = await Promise.allSettled(urls.map((url) => fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: AbortSignal.timeout(15000)})));
+        if (!settled.some((item) => item.status === 'fulfilled' && item.value.ok)) throw new Error();
+        const response = await fetch(location.pathname, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: AbortSignal.timeout(5000)});
         if (!response.ok) throw new Error();
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        if (page.querySelector('[data-metrics-error]')) throw new Error();
+        const metricsFailed = Boolean(page.querySelector('[data-metrics-error]'));
         document.querySelectorAll('[data-layout-grid="dashboard-main"] [data-layout-card]').forEach(card => {
             const value = page.querySelector(`[data-layout-card="${card.dataset.layoutCard}"] .kflow-stat__link strong`);
             if (value) card.querySelector('.kflow-stat__link strong').textContent = value.textContent;
         });
-        pendingDashboard.textContent = 'Indicadores atualizados.';
+        pendingDashboard.textContent = !metricsFailed && settled.every((item) => item.status === 'fulfilled' && item.value.ok) ? 'Indicadores atualizados.' : 'Indicadores atualizados parcialmente; os últimos valores válidos foram preservados.';
     } catch { pendingDashboard.textContent = 'ERP indisponível. Os valores anteriores foram mantidos; você pode continuar navegando.'; }
     finally { refreshDashboard.disabled = false; }
 });
+
+const erpSync = document.querySelector('[data-erp-sync]');
+const erpRefreshButton = document.querySelector('[data-erp-refresh-button]');
+if (erpSync instanceof HTMLElement) {
+    const connectorName = erpSync.dataset.connector || 'Origem';
+    const refreshErpData = async (automatic = false) => {
+        const url = erpSync.dataset.refreshUrl;
+        if (!url || erpSync.dataset.loading === '1') return;
+        const cooldownKey = `kflow-erp-sync-${url}`;
+        if (automatic && Number(sessionStorage.getItem(cooldownKey) || 0) > Date.now() - 60000) return;
+        sessionStorage.setItem(cooldownKey, String(Date.now()));
+        erpSync.dataset.loading = '1';
+        erpSync.hidden = false;
+        erpSync.classList.remove('alert-warning');
+        erpSync.classList.add('alert-info');
+        const message = erpSync.querySelector('[data-erp-sync-message]');
+        if (message) message.textContent = `Atualizando dados via ${connectorName} em segundo plano. Você pode continuar navegando.`;
+        if (erpRefreshButton instanceof HTMLButtonElement) erpRefreshButton.disabled = true;
+        try {
+            const response = await fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: AbortSignal.timeout(15000)});
+            if (!response.ok) throw new Error();
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const nextSync = page.querySelector('[data-erp-sync]');
+            if (!(nextSync instanceof HTMLElement) || nextSync.dataset.result !== 'success') throw new Error();
+            if (message) message.textContent = 'Dados atualizados. Aplicando o resultado...';
+            const clean = new URL(location.href);
+            clean.searchParams.delete('refresh');
+            location.replace(clean);
+        } catch {
+            erpSync.classList.remove('alert-info');
+            erpSync.classList.add('alert-warning');
+            if (message) message.textContent = `${connectorName} do ERP temporariamente indisponível. O último resultado foi preservado e a plataforma continua disponível.`;
+            erpSync.dataset.loading = '0';
+            erpSync.dataset.autoRefresh = '0';
+            window.dispatchEvent(new Event('kflow:erp-refresh-failed'));
+            if (erpRefreshButton instanceof HTMLButtonElement) erpRefreshButton.disabled = false;
+        }
+    };
+    erpRefreshButton?.addEventListener('click', () => refreshErpData(false));
+    if (erpSync.dataset.autoRefresh === '1') window.setTimeout(() => refreshErpData(true), 0);
+}
 
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-remove-form-field]');
@@ -439,3 +510,143 @@ document.addEventListener('change', async (event) => {
         location.reload();
     } catch (error) { alert(error.message || 'Não foi possível alterar o campo.'); input.checked = !input.checked; input.disabled = false; }
 });
+
+const platformUserForm = document.querySelector('[data-platform-user-form]');
+if (platformUserForm instanceof HTMLFormElement) {
+    const accountSelect = platformUserForm.querySelector('[data-platform-user-select]');
+    const accountId = platformUserForm.querySelector('[data-platform-user-id]');
+    const username = platformUserForm.querySelector('[data-platform-user-username]');
+    const name = platformUserForm.querySelector('[data-platform-user-name]');
+    const email = platformUserForm.querySelector('[data-platform-user-email]');
+    const password = platformUserForm.querySelector('[data-platform-user-password]');
+    const passwordLabel = platformUserForm.querySelector('[data-platform-user-password-label]');
+    const passwordHelp = platformUserForm.querySelector('[data-platform-user-password-help]');
+    const heading = platformUserForm.closest('.kflow-surface')?.querySelector('[data-platform-user-heading]');
+    const connectionCards = () => Array.from(platformUserForm.querySelectorAll('[data-connection-card]'));
+    const defaultPermissions = new Set(Array.from(platformUserForm.querySelectorAll('[data-platform-permission]:checked')).map((input) => input.value));
+
+    const cardForConnection = (connectionId) => connectionCards().find((card) => String(card.dataset.connectionId) === String(connectionId));
+    const identityKeys = ['identifier', 'name', 'email', 'cost_center_code', 'cost_center_name'];
+    const identityValue = (identity, key) => {
+        const camelCase = key.replace(/_([a-z])/g, (_match, letter) => letter.toUpperCase());
+        return identity[key] ?? identity[camelCase] ?? '';
+    };
+    const fillIdentity = (card, identity = {}) => {
+        identityKeys.forEach((key) => {
+            const field = card.querySelector(`[data-erp-identity="${key}"]`);
+            if (field instanceof HTMLInputElement) field.value = String(identityValue(identity, key) || '');
+        });
+    };
+    const setPermissions = (permissions) => {
+        const effective = permissions.size ? permissions : defaultPermissions;
+        platformUserForm.querySelectorAll('[data-platform-permission]').forEach((input) => {
+            if (input instanceof HTMLInputElement) input.checked = effective.has(input.value);
+        });
+    };
+    const clearConnections = () => {
+        connectionCards().forEach((card) => {
+            const checkbox = card.querySelector('[data-connection-checkbox]');
+            if (checkbox instanceof HTMLInputElement) checkbox.checked = false;
+            fillIdentity(card);
+        });
+    };
+    const resetToNew = () => {
+        if (accountSelect instanceof HTMLSelectElement) accountSelect.value = '';
+        if (accountId instanceof HTMLInputElement) accountId.value = '';
+        if (username instanceof HTMLInputElement) { username.value = ''; username.readOnly = false; }
+        if (name instanceof HTMLInputElement) name.value = '';
+        if (email instanceof HTMLInputElement) email.value = '';
+        if (password instanceof HTMLInputElement) { password.value = ''; password.required = true; }
+        if (passwordLabel) passwordLabel.textContent = 'Senha inicial';
+        if (passwordHelp) passwordHelp.textContent = 'Use ao menos oito caracteres.';
+        if (heading) heading.textContent = 'Nova conta';
+        clearConnections();
+        setPermissions(new Set());
+    };
+    const loadAccount = () => {
+        if (!(accountSelect instanceof HTMLSelectElement) || !accountSelect.value) { resetToNew(); return; }
+        const option = accountSelect.selectedOptions[0];
+        if (!(option instanceof HTMLOptionElement)) return;
+        if (accountId instanceof HTMLInputElement) accountId.value = option.value;
+        if (username instanceof HTMLInputElement) { username.value = option.dataset.username || ''; username.readOnly = true; }
+        if (name instanceof HTMLInputElement) name.value = option.dataset.name || '';
+        if (email instanceof HTMLInputElement) email.value = option.dataset.email || '';
+        if (password instanceof HTMLInputElement) { password.value = ''; password.required = false; }
+        if (passwordLabel) passwordLabel.textContent = 'Nova senha (opcional)';
+        if (passwordHelp) passwordHelp.textContent = 'Deixe em branco para manter a senha atual.';
+        if (heading) heading.textContent = `Editar conta: ${option.dataset.name || option.dataset.username || 'usuário'}`;
+
+        let memberships = [];
+        try { memberships = JSON.parse(option.dataset.memberships || '[]'); } catch { memberships = []; }
+        if (!Array.isArray(memberships)) memberships = [];
+        clearConnections();
+        const permissions = new Set();
+        memberships.forEach((membership) => {
+            if (!membership || !membership.connectionId) return;
+            const card = cardForConnection(membership.connectionId);
+            if (!card) return;
+            const checkbox = card.querySelector('[data-connection-checkbox]');
+            if (checkbox instanceof HTMLInputElement) checkbox.checked = true;
+            fillIdentity(card, membership);
+            if (Array.isArray(membership.permissions)) membership.permissions.forEach((permission) => permissions.add(String(permission)));
+        });
+        setPermissions(permissions);
+    };
+
+    accountSelect?.addEventListener('change', loadAccount);
+    document.querySelector('[data-new-platform-user]')?.addEventListener('click', resetToNew);
+    document.querySelectorAll('[data-edit-platform-user]').forEach((button) => button.addEventListener('click', () => {
+        if (!(accountSelect instanceof HTMLSelectElement)) return;
+        const option = Array.from(accountSelect.options).find((candidate) => candidate.value === button.dataset.userId);
+        if (!option) return;
+        accountSelect.value = option.value;
+        loadAccount();
+        platformUserForm.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }));
+
+    platformUserForm.querySelectorAll('[data-erp-directory]').forEach((button) => button.addEventListener('click', async () => {
+        if (!(button instanceof HTMLButtonElement) || !button.dataset.url) return;
+        const card = button.closest('[data-connection-card]');
+        const select = card?.querySelector('[data-erp-user-select]');
+        const status = card?.querySelector('[data-erp-directory-status]');
+        if (!(card instanceof HTMLElement) || !(select instanceof HTMLSelectElement)) return;
+        const original = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Consultando';
+        if (status) status.textContent = 'Consultando usuários no ERP…';
+        try {
+            const response = await fetch(button.dataset.url, {headers: {'Accept': 'application/json'}, credentials: 'same-origin', signal: AbortSignal.timeout(15000)});
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.message || 'Não foi possível consultar os usuários do ERP.');
+            const users = Array.isArray(result.users) ? result.users : [];
+            select.replaceChildren();
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = users.length ? 'Selecione um usuário retornado pelo ERP' : 'Nenhum usuário retornado';
+            select.append(placeholder);
+            users.forEach((erpUser) => {
+                const option = document.createElement('option');
+                option.value = String(erpUser.identifier || '');
+                option.textContent = [erpUser.name || erpUser.identifier || 'Usuário', erpUser.email || ''].filter(Boolean).join(' · ');
+                identityKeys.forEach((key) => { option.dataset[key] = String(identityValue(erpUser, key) || ''); });
+                select.append(option);
+            });
+            select.disabled = users.length === 0;
+            if (status) status.textContent = users.length ? `${users.length} usuário(s) retornado(s). Selecione um para preencher o vínculo.` : 'A operação foi consultada, mas não retornou usuários.';
+        } catch (error) {
+            if (status) status.textContent = error instanceof Error ? error.message : 'Não foi possível consultar os usuários do ERP.';
+        } finally {
+            button.disabled = false;
+            button.innerHTML = original;
+        }
+    }));
+    platformUserForm.querySelectorAll('[data-erp-user-select]').forEach((select) => select.addEventListener('change', () => {
+        if (!(select instanceof HTMLSelectElement)) return;
+        const card = select.closest('[data-connection-card]');
+        const option = select.selectedOptions[0];
+        if (!(card instanceof HTMLElement) || !(option instanceof HTMLOptionElement) || !option.value) return;
+        fillIdentity(card, option.dataset);
+        const checkbox = card.querySelector('[data-connection-checkbox]');
+        if (checkbox instanceof HTMLInputElement) checkbox.checked = true;
+    }));
+}

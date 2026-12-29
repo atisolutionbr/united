@@ -1,0 +1,52 @@
+{% extends 'base.html.twig' %}
+{% block title %}United Ati · Serviços{% endblock %}
+{% block page_title %}Serviços{% endblock %}
+{% block main %}
+{% set catalogStatus = app.request.query.get('status','active') %}
+{% set parameters = {status:catalogStatus,q:search} %}
+{% if serviceData.error|default(null) and serviceData.configured|default(false) %}{{ include('kflow/_recovery.html.twig') }}{% endif %}
+{{ include('kflow/_erp_sync.html.twig',{syncAlways:true,syncTimeout:60000,syncData:serviceData,refreshUrl:path('kflow_services',parameters|merge({page:serviceData.page|default(1),refresh:1}))}) }}
+{{ include('kflow/_catalog_heading.html.twig', {catalogTitle:'Serviços', catalogForm:'services', layoutKey:'services'}) }}
+<form method="get" class="d-flex align-items-end gap-2 flex-wrap mb-3" aria-label="Pesquisar serviços">
+    <label class="flex-grow-1">Código ou descrição<input class="form-control" type="search" name="q" value="{{ search }}" maxlength="120" placeholder="Digite o código ou nome do serviço"></label>
+    <label>Situação<select class="form-select" name="status">{% for value,label in {active:'Ativos',inactive:'Inativos',all:'Todos'} %}<option value="{{ value }}" {{ catalogStatus==value?'selected' }}>{{ label }}</option>{% endfor %}</select></label>
+    <button class="btn btn-outline-primary" type="submit">Pesquisar</button>
+</form>
+{% if activeErp %}<p class="kflow-table-caption">Total de registros: <strong data-catalog-total-url="{{ path('kflow_catalog_total',parameters|merge({type:'services'})) }}">{{ serviceData.totalKnown|default(false) and not serviceData.pending|default(false) ? serviceData.recordCount : 'Consultando…' }}</strong></p>{% endif %}
+{% if serviceData.services|default([]) is not empty %}
+{% set first = serviceData.services|first %}
+<section class="kflow-product-workspace kflow-layout-grid" data-layout-grid="services-main">
+    <div class="kflow-surface kflow-product-list kflow-layout-card" data-layout-card="list" draggable="false">
+        <button class="kflow-layout-card__hide" type="button" data-layout-hide title="Ocultar lista" aria-label="Ocultar lista"><i class="bi bi-eye-slash"></i></button>
+        <div class="kflow-section-heading"><div><span class="kflow-eyebrow">{{ serviceData.sourceTable }}</span><h2>Serviços encontrados</h2></div><span class="badge text-bg-light">{{ serviceData.services|length }} nesta página</span></div>
+        <p class="kflow-table-caption">Exibindo {{ (serviceData.page-1)*serviceData.perPage+1 }} a {{ (serviceData.page-1)*serviceData.perPage+serviceData.services|length }}{% if serviceData.totalKnown|default(false) %} de {{ serviceData.recordCount }}{% endif %} registros.</p>
+        <div class="table-responsive"><table class="table table-hover kflow-table"><thead><tr><th>Empresa</th><th>Código</th><th>Descrição</th><th>Unidade</th><th>Situação</th><th></th></tr></thead><tbody>
+        {% for service in serviceData.services %}<tr data-product-row class="{{ loop.first?'is-selected' }}"><td>{{ service.CodEmp }}</td><td><strong>{{ service.CodSer }}</strong></td><td>{{ service.DesSer }}</td><td>{{ service.UniMed|default('') }}</td><td>{{ service.StatusLabel|default('Não informado') }}</td><td class="text-end kflow-catalog-actions"><span class="kflow-catalog-actions__group">
+            {% if service._writeUrl is defined %}<a class="btn btn-sm btn-outline-primary" href="{{ service._writeUrl }}">Ajustar</a>{% endif %}
+            <button class="kflow-icon-button" type="button" data-product-select data-product="{{ service|json_encode|e('html_attr') }}" aria-label="Ver serviço {{ service.CodSer }}" title="Ver serviço"><i class="bi bi-arrow-right"></i></button>
+        </span></td></tr>{% endfor %}</tbody></table></div>
+        {{ include('components/_numbered_pages.html.twig', {current: serviceData.page, last: serviceData.pageCount, target: 'kflow_services', params: parameters, label: 'Serviços', hint: '', known: (serviceData.totalKnown ?? false)}, with_context: false) }}
+    </div>
+    <aside class="kflow-surface kflow-product-detail kflow-layout-card" data-layout-card="detail" draggable="false">
+        <button class="kflow-layout-card__hide" type="button" data-layout-hide title="Ocultar detalhes" aria-label="Ocultar detalhes"><i class="bi bi-eye-slash"></i></button>
+        <span class="kflow-eyebrow">Serviço selecionado</span><h2>Informações do serviço</h2>
+        <div class="kflow-customer-detail">{% for key,label in {CodEmp:'Empresa',CodSer:'Código do serviço (ERP)',DesSer:'Descrição',UniMed:'Unidade de medida',StatusLabel:'Situação'} %}<div><small>{{ label }}</small><strong data-product-field="{{ key }}">{{ first[key]|default('Não informado') }}</strong></div>{% endfor %}
+        {% for key,field in extraFields %}<div><small>{{ field.label }}</small><strong data-product-field="X_{{ key }}">{{ first['X_'~key]|default('Não informado') }}</strong></div>{% endfor %}</div>
+        <p class="kflow-field-note">Use Ajustar no serviço desejado para revisar alterações. Empresa e código identificam o registro e não podem ser substituídos.</p>
+    </aside>
+</section>
+<section id="sanitization" class="kflow-product-insights kflow-layout-grid" data-layout-grid="services-insights">
+    <div class="kflow-surface kflow-sanitization kflow-layout-card" data-layout-card="sanitization" draggable="false">
+        <button class="kflow-layout-card__hide" type="button" data-layout-hide aria-label="Ocultar sanitização"><i class="bi bi-eye-slash"></i></button>
+        <div class="kflow-section-heading"><div><span class="kflow-eyebrow">Sanitização</span><h2>Padronização de serviços</h2></div><i class="bi bi-stars"></i></div>
+        <p>Revisão dos serviços exibidos nesta página. As sugestões não alteram o ERP automaticamente.</p>
+        {% for item in sanitization.duplicates %}<p>{{ item.left.CodPro }} · {{ item.left.DesPro }}: {{ item.score }}% similar a {{ item.right.CodPro }}.</p>{% endfor %}
+        {% for item in sanitization.abbreviations %}<p>{{ item.code }} · {{ item.description }}<br><small>Sugestão: {{ item.suggestion }}</small></p>{% endfor %}
+        {% if sanitization.duplicates is empty and sanitization.abbreviations is empty %}<p>Nenhuma sugestão de padronização nesta página.</p>{% endif %}
+    </div>
+</section>
+{% elseif not serviceData.error|default(null) %}
+<section class="kflow-development-state"><span class="kflow-development-state__icon"><i class="bi bi-tools"></i></span><div><h2>{{ serviceData.pending|default(false) ? 'Consultando serviços' : (serviceData.configured|default(false) ? 'Nenhum serviço encontrado' : 'Vincule a origem de Serviços') }}</h2><p>{{ serviceData.pending|default(false) ? 'A consulta será apresentada nesta tela assim que a origem responder.' : 'Confira a empresa, os filtros e o vínculo de serviços selecionados.' }}</p></div></section>
+{% endif %}
+{{ include('kflow/history/_daily.html.twig',{daily:kflow_daily_history('services'),historyType:'services'}) }}
+{% endblock %}

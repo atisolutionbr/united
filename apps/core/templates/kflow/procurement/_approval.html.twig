@@ -1,0 +1,12 @@
+{% import 'kflow/procurement/_fields.html.twig' as f %}
+{% set s = row.state %}
+<section class="proc-approval">
+    <div class="proc-facts"><div><small>Valor solicitado</small><strong>{{ f.money(s.quantity * s.unit) }}</strong></div><div><small>Orçamento informado</small><strong>{{ f.money(s.budget) }}</strong></div><div><small>Centro de custo</small><strong>{{ s.cost_center }}</strong></div></div>
+    <p>{{ s.justification }}</p>
+    <span class="badge {{ s.quantity * s.unit <= s.budget ? 'text-bg-success' : 'text-bg-danger' }}">{{ s.quantity * s.unit <= s.budget ? 'Dentro do orçamento' : 'Acima do orçamento' }}</span>
+    {% if s.status in ['pending','analysis'] and kflow_can('approval') %}
+    <form method="post" action="{{ path('kflow_procurement_action', {action:'analysis'}) }}" class="mt-3">
+        {{ f.context(row, 'approvals') }}<label class="proc-field"><span>Parecer da análise</span><textarea class="form-control" name="note" required maxlength="2000" rows="2"></textarea></label>
+        <div class="proc-actions"><button class="btn btn-primary" formaction="{{ path('kflow_procurement_action', {action:'approve'}) }}"><i class="bi bi-check2"></i> Aprovar</button><button class="btn btn-outline-primary"><i class="bi bi-search"></i> Em análise</button><button class="btn btn-outline-danger" formaction="{{ path('kflow_procurement_action', {action:'reject'}) }}"><i class="bi bi-x-lg"></i> Rejeitar</button></div>
+    </form>{% endif %}
+</section>
